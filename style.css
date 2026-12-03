@@ -25,12 +25,13 @@ body {
   min-height: 100dvh;
 }
 button, input, select { font: inherit; color: inherit; }
-button { background: none; border: 0; cursor: pointer; }
+button { background: none; border: 0; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 :focus-visible { outline: 2px solid var(--musgo); outline-offset: 2px; }
 
 main {
-  padding: calc(env(safe-area-inset-top) + 64px) 16px calc(env(safe-area-inset-bottom) + 88px);
+  padding: calc(env(safe-area-inset-top) + 56px) 16px calc(env(safe-area-inset-bottom) + 88px);
+  view-transition-name: tela;
   max-width: 560px;
   margin: 0 auto;
 }
@@ -40,12 +41,19 @@ main {
   position: fixed; top: 0; left: 0; right: 0; z-index: 10;
   display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 4px;
   padding: calc(env(safe-area-inset-top) + 6px) 12px 6px;
-  background: rgba(20, 20, 19, 0.94);
-  -webkit-backdrop-filter: saturate(1.2) blur(16px); backdrop-filter: saturate(1.2) blur(16px);
+  background: var(--bg);
+  border-bottom: 1px solid transparent;
+  transition: border-color 200ms var(--ease);
 }
-#titulo { display: flex; align-items: center; justify-content: center; min-width: 0; }
-#titulo h1 { font-size: 17px; font-weight: 600; text-align: center; white-space: nowrap; }
-#titulo .sub { display: block; font-size: 12px; font-weight: 400; color: var(--mut); }
+.rolou .barra-topo { border-bottom-color: var(--linha); }
+#titulo { text-align: center; font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity 200ms var(--ease); }
+.rolou #titulo { opacity: 1; }
+
+/* Título grande da tela, no estilo do iOS */
+.cab { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; padding: 8px 4px 16px; }
+.cab h1 { font-size: 30px; font-weight: 600; line-height: 1.15; }
+.cab .sub { display: block; font-size: 13px; color: var(--mut); margin-top: 2px; }
+.cab .setas { display: flex; margin-right: -10px; }
 .icone-btn { width: 44px; height: 44px; display: grid; place-items: center; color: var(--sec); border-radius: 10px; }
 .icone-btn:active { background: var(--raised); }
 .mais { width: 40px; height: 40px; margin: 2px; border-radius: 20px; display: grid; place-items: center; background: var(--musgo); color: var(--sobre-musgo); transition: transform 150ms var(--ease); }
@@ -165,8 +173,7 @@ main {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
   display: grid; grid-template-columns: repeat(4, 1fr); align-items: center;
   padding: 6px 8px calc(env(safe-area-inset-bottom) + 6px);
-  background: rgba(28, 27, 26, 0.94);
-  -webkit-backdrop-filter: saturate(1.2) blur(16px); backdrop-filter: saturate(1.2) blur(16px);
+  background: var(--card);
   border-top: 1px solid var(--linha);
 }
 .abas button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 48px; justify-content: center; font-size: 11px; color: var(--mut); transition: color 150ms var(--ease); }
@@ -179,10 +186,23 @@ main {
   background: var(--card); color: var(--txt); border: 0; border-radius: 20px 20px 0 0;
   padding: 8px 16px calc(env(safe-area-inset-bottom) + 16px);
 }
-.folha[open] { animation: subir 320ms var(--ease); }
-.folha::backdrop { background: rgba(0, 0, 0, 0.55); }
-@keyframes subir { from { transform: translateY(24px); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .folha[open] { animation: none; } * { transition: none !important; } }
+/* Curva e tempos das folhas do próprio iOS; só transform e opacity, que a GPU anima sem travar */
+.folha { transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1); will-change: transform; touch-action: pan-y; }
+.folha[open] { animation: subir 420ms cubic-bezier(0.32, 0.72, 0, 1); }
+.folha.saindo { animation: descer 260ms cubic-bezier(0.32, 0.72, 0, 1) forwards; }
+.folha::backdrop { background: rgba(0, 0, 0, 0.55); animation: escurecer 420ms ease; }
+.folha.saindo::backdrop { animation: escurecer 260ms ease reverse forwards; }
+@keyframes subir { from { transform: translateY(100%); } }
+@keyframes descer { to { transform: translateY(100%); } }
+@keyframes escurecer { from { opacity: 0; } }
+
+/* Troca de aba: a tela nova entra com um leve fade e sobe 6px */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-old(tela) { animation: 140ms ease-out both sumir; }
+::view-transition-new(tela) { animation: 260ms cubic-bezier(0.22, 1, 0.36, 1) both surgir; }
+@keyframes sumir { to { opacity: 0; } }
+@keyframes surgir { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .folha[open], .folha.saindo, .folha::backdrop { animation: none; } * { transition: none !important; } ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
 .folha .alca { width: 36px; height: 5px; border-radius: 3px; background: var(--raised); margin: 0 auto 8px; }
 .folha-topo { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
 .folha-topo h2 { font-size: 17px; font-weight: 600; }

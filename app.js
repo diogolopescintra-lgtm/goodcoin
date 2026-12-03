@@ -46,7 +46,7 @@ const pesos = (m) => ({ 1: 0.22, 2: m === 11 ? 0.2 : 0.13, 3: 0.09, 4: m === 0 ?
 
 const tela = document.getElementById('tela');
 const folha = document.getElementById('folha');
-const estado = { aba: 'mes', filtro: null, busca: '', ano: 2026, mesSel: 10 };
+const estado = { aba: 'mes', filtro: null, busca: '', ano: 2026, mesSel: 10, cab: {} };
 
 // Utilidades
 const reais = (c) => 'R$ ' + Math.round(c / 100).toLocaleString('pt-BR'); // sem centavos, para resumos
@@ -89,9 +89,7 @@ function telaMes() {
   const estimado = exemplo.categorias.reduce((s, c) => s + c.limite, 0);
   const gasto = Object.values(g).reduce((s, v) => s + v, 0);
   const saldo = estimado - gasto;
-  titulo(`<button class="icone-btn" aria-label="Ciclo anterior">${ic('chevron-left')}</button>
-      <h1>${ciclo.nome}<span class="sub">${ciclo.periodo}</span></h1>
-      <button class="icone-btn" aria-label="Próximo ciclo">${ic('chevron-right')}</button>`);
+  titulo(ciclo.nome, ciclo.periodo, 'ciclo');
   return `
     <section class="saldo">
       <div class="rotulo">Saldo do mês</div>
@@ -120,7 +118,7 @@ function telaLancamentos() {
   const porDia = {};
   for (const l of lista) (porDia[l.data] ||= []).push(l);
   const nomeDia = (s) => { const [a, m, d] = s.split('-').map(Number); return new Date(a, m - 1, d).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }); };
-  titulo('<h1>Lançamentos</h1>');
+  titulo('Lançamentos');
   return `
     <label class="busca">${ic('search')}<span class="sr">Buscar</span><input type="search" id="busca" placeholder="Buscar" value="${esc(estado.busca)}"></label>
     <div class="filtros" role="group" aria-label="Filtrar por categoria">
@@ -138,7 +136,7 @@ function telaLancamentos() {
 }
 
 function telaCategorias() {
-  titulo('<h1>Categorias</h1>');
+  titulo('Categorias');
   return `
     <div class="grupo">
       ${exemplo.categorias.map((c) => `<button class="item cat-linha" data-editar-cat="${c.id}">${selo(c)}
@@ -164,7 +162,7 @@ function folhaAjustes() {
       <div class="ajuste">${ic('calendar')}Dia de início<span class="direita">dia ${DIA_INICIO}</span></div>
     </div>
     <div class="secao">Sobre</div>
-    <div class="grupo"><div class="ajuste">GoodCoin<span class="direita">v0.1 · prévia visual</span></div></div>`);
+    <div class="grupo"><div class="ajuste">GoodCoin<span class="direita">v0.3 · prévia visual</span></div></div>`);
 }
 
 function telaAno() {
@@ -215,9 +213,7 @@ function telaAno() {
           <span class="v">${brl(v)}<small>${Math.round(v / vSel * 100)}%</small></span></div>`).join('')}</div>`;
   }
 
-  titulo(`<button class="icone-btn" data-ano="-1" aria-label="Ano anterior">${ic('chevron-left')}</button>
-    <h1>${ano}</h1>
-    <button class="icone-btn" data-ano="1" aria-label="Próximo ano">${ic('chevron-right')}</button>`);
+  titulo(String(ano), 'Gasto por mês', 'ano');
   return `
     <div class="resumo">
       <div><span class="rotulo">Média mensal</span><div class="num">${reais(media)}</div></div>
@@ -240,10 +236,15 @@ function telaAno() {
 }
 
 const TELAS = { mes: telaMes, lancamentos: telaLancamentos, ano: telaAno, categorias: telaCategorias };
-const titulo = (html) => { document.getElementById('titulo').innerHTML = html; };
+const titulo = (texto, sub = '', setas = '') => { estado.cab = { texto, sub, setas }; };
 
 function render() {
-  tela.innerHTML = TELAS[estado.aba]();
+  const corpo = TELAS[estado.aba]();
+  const { texto, sub, setas } = estado.cab;
+  const seta = (d, n) => `<button class="icone-btn" data-${setas}="${d}" aria-label="${n}">${ic(d < 0 ? 'chevron-left' : 'chevron-right')}</button>`;
+  tela.innerHTML = `<header class="cab"><div><h1>${esc(texto)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</div>
+    ${setas ? `<div class="setas">${seta(-1, 'Anterior')}${seta(1, 'Próximo')}</div>` : ''}</header>${corpo}`;
+  document.getElementById('titulo').textContent = texto;
   document.querySelectorAll('.abas [data-aba]').forEach((b) => b.toggleAttribute('aria-current', b.dataset.aba === estado.aba));
   document.querySelector('.abas [aria-current]')?.setAttribute('aria-current', 'page');
 }
@@ -251,8 +252,41 @@ function render() {
 // Folhas
 function abrirFolha(html) {
   folha.innerHTML = `<div class="alca"></div>${html}`;
+  folha.classList.remove('saindo');
+  folha.style.transform = '';
   folha.showModal();
 }
+
+function fecharFolha() {
+  if (!folha.open || folha.classList.contains('saindo')) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return folha.close();
+  folha.classList.add('saindo');
+  folha.addEventListener('animationend', () => { folha.classList.remove('saindo'); folha.style.transform = ''; folha.close(); }, { once: true });
+}
+
+// Arrastar a folha para baixo pela alça ou pelo topo fecha, como nas folhas do iOS.
+let arraste = null;
+folha.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('.alca, .folha-topo') || e.target.closest('button')) return;
+  arraste = { y: e.clientY, t: performance.now(), dy: 0 };
+  folha.setPointerCapture(e.pointerId);
+  folha.style.transition = 'none';
+});
+folha.addEventListener('pointermove', (e) => {
+  if (!arraste) return;
+  arraste.dy = Math.max(0, e.clientY - arraste.y);
+  folha.style.transform = `translateY(${arraste.dy}px)`;
+});
+folha.addEventListener('pointerup', () => {
+  if (!arraste) return;
+  const { dy, t } = arraste;
+  const rapido = dy / (performance.now() - t) > 0.6;
+  arraste = null;
+  folha.style.transition = '';
+  if (dy > 100 || (rapido && dy > 30)) fecharFolha();
+  else folha.style.transform = '';
+});
+folha.addEventListener('cancel', (e) => { e.preventDefault(); fecharFolha(); });
 
 function folhaNovoGasto() {
   const hoje = new Date();
@@ -293,22 +327,25 @@ function folhaCategoria(id) {
 document.querySelector('.abas').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  estado.aba = b.dataset.aba;
-  render();
-  window.scrollTo(0, 0);
+  if (b.dataset.aba === estado.aba) return window.scrollTo({ top: 0, behavior: 'smooth' });
+  irPara(b.dataset.aba);
 });
 
+// Troca de aba com transição suave (Safari 18+); em versões antigas troca na hora.
+function irPara(aba) {
+  const trocar = () => { estado.aba = aba; render(); window.scrollTo(0, 0); };
+  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(trocar);
+  else trocar();
+}
+
 document.getElementById('novo').addEventListener('click', folhaNovoGasto);
-document.getElementById('titulo').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-ano]');
-  if (b) { estado.ano += Number(b.dataset.ano); render(); }
-});
 document.getElementById('ajustes').addEventListener('click', folhaAjustes);
 
 tela.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.abrirCat) { estado.aba = 'lancamentos'; estado.filtro = Number(b.dataset.abrirCat); render(); window.scrollTo(0, 0); }
+  if (b.dataset.ano) { estado.ano += Number(b.dataset.ano); render(); }
+  else if (b.dataset.abrirCat) { estado.filtro = Number(b.dataset.abrirCat); irPara('lancamentos'); }
   else if ('filtro' in b.dataset) { estado.filtro = b.dataset.filtro ? Number(b.dataset.filtro) : null; render(); }
   else if (b.dataset.mes) { estado.mesSel = Number(b.dataset.mes); render(); }
   else if ('editarCat' in b.dataset) folhaCategoria(Number(b.dataset.editarCat) || null);
@@ -325,10 +362,10 @@ tela.addEventListener('input', (e) => {
 });
 
 folha.addEventListener('click', (e) => {
-  if (e.target === folha) return folha.close(); // toque fora da folha
+  if (e.target === folha) return fecharFolha(); // toque fora da folha
   const b = e.target.closest('button');
   if (!b) return;
-  if ('fechar' in b.dataset) return folha.close();
+  if ('fechar' in b.dataset) return fecharFolha();
   const grupo = b.closest('[role="group"]');
   if (grupo) grupo.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b));
   if (b.dataset.cor) folha.dataset.cor = b.dataset.cor;
@@ -340,6 +377,11 @@ folha.addEventListener('click', (e) => {
     previa.innerHTML = ic(folha.dataset.icone);
   }
 });
+
+// Título pequeno na barra de cima aparece quando o título grande sai da tela.
+addEventListener('scroll', () => document.body.classList.toggle('rolou', scrollY > 40), { passive: true });
+// Sem isso o iOS não mostra o estado :active (o "afundar" do toque).
+document.addEventListener('touchstart', () => {}, { passive: true });
 
 render();
 
