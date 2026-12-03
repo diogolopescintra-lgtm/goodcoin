@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#141413">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="GoodCoin">
+  <title>GoodCoin</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="barra-topo">
+    <button id="ajustes" class="icone-btn" aria-label="Ajustes"><svg><use href="icons/sprite.svg#i-settings"/></svg></button>
+    <div id="titulo"></div>
+    <button id="novo" class="mais" aria-label="Novo gasto"><svg><use href="icons/sprite.svg#i-plus"/></svg></button>
+  </header>
+
+  <main id="tela" aria-live="polite"></main>
+
+  <nav class="abas" aria-label="Abas">
+    <button data-aba="mes" aria-current="page"><svg><use href="icons/sprite.svg#i-wallet"/></svg>Mês</button>
+    <button data-aba="lancamentos"><svg><use href="icons/sprite.svg#i-list"/></svg>Lançamentos</button>
+    <button data-aba="ano"><svg><use href="icons/sprite.svg#i-chart-line"/></svg>Ano</button>
+    <button data-aba="categorias"><svg><use href="icons/sprite.svg#i-layout-grid"/></svg>Categorias</button>
+  </nav>
+
+  <dialog id="folha" class="folha"></dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
