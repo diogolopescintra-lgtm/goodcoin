@@ -267,4 +267,6 @@
   <path d="M13 17H7" />
   <path d="M7 13h.01" />
   <path d="M17 17h.01" /></symbol>
+<symbol id="i-chevrons-up-down" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5" />
+  <path d="m7 9 5-5 5 5" /></symbol>
 </svg>

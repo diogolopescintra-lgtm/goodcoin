@@ -110,7 +110,7 @@ function gastoPorCat(c) {
 
 function barra(gasto, limite, cor, grossa) {
   const p = limite ? Math.min(gasto / limite, 1) * 100 : 100;
-  return `<div class="barra${grossa ? ' grossa' : ''}" role="progressbar" aria-valuenow="${Math.round(gasto / limite * 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p}%;background:${cor}"></i>${grossa ? '' : '<b></b>'}</div>`;
+  return `<div class="barra${grossa ? ' grossa' : ''}" role="progressbar" aria-valuenow="${limite ? Math.round(gasto / limite * 100) : 0}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p}%;background:${cor}"></i>${grossa ? '' : '<b></b>'}</div>`;
 }
 
 // Telas
@@ -135,13 +135,24 @@ function telaMes() {
           <div class="card-topo">${selo(c)}<span class="nome">${esc(c.nome)}</span>
             <span class="resta${resta < 0 ? ' neg' : ''}">${resta < 0 ? brl(resta) : 'resta ' + brl(resta)}</span></div>
           ${barra(gc, c.limite, c.cor)}
-          <div class="linha-valores"><span>${brl(gc)} / ${brl(c.limite)}</span><span>${Math.round(gc / c.limite * 100)}%</span></div>
+          <div class="linha-valores"><span>${brl(gc)} / ${brl(c.limite)}</span><span>${c.limite ? Math.round(gc / c.limite * 100) + '%' : 'sem limite'}</span></div>
         </button>`;
       }).join('')}
     </div>`;
 }
 
 function telaLancamentos() {
+  titulo('Lançamentos', estado.ciclo.nome, 'ciclo');
+  return `${voltarAoAtual()}
+    <label class="busca">${ic('search')}<span class="sr">Buscar</span><input type="search" id="busca" placeholder="Buscar" value="${esc(estado.busca)}" autocomplete="off"></label>
+    <div class="filtros" role="group" aria-label="Filtrar por categoria">
+      <button class="chip" data-filtro="" aria-pressed="${!estado.filtro}">Todas</button>
+      ${exemplo.categorias.map((c) => `<button class="chip" data-filtro="${c.id}" aria-pressed="${estado.filtro === c.id}"><span class="ponto" style="background:${c.cor}"></span>${esc(c.nome)}</button>`).join('')}
+    </div>
+    <div id="itens">${listaLancamentos()}</div>`;
+}
+
+function listaLancamentos() {
   const termo = estado.busca.toLowerCase();
   const itens = exemplo.lancamentos.filter(noCiclo(estado.ciclo))
     .filter((l) => (!estado.filtro || l.cat === estado.filtro) && (!termo || l.obs.toLowerCase().includes(termo)))
@@ -149,21 +160,15 @@ function telaLancamentos() {
   const porDia = {};
   for (const l of itens) (porDia[l.data] ||= []).push(l);
   const nomeDia = (s) => { const [a, m, d] = s.split('-').map(Number); return new Date(a, m - 1, d).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }); };
-  titulo('Lançamentos', estado.ciclo.nome, 'ciclo');
-  return `${voltarAoAtual()}
-    <label class="busca">${ic('search')}<span class="sr">Buscar</span><input type="search" id="busca" placeholder="Buscar" value="${esc(estado.busca)}"></label>
-    <div class="filtros" role="group" aria-label="Filtrar por categoria">
-      <button class="chip" data-filtro="" aria-pressed="${!estado.filtro}">Todas</button>
-      ${exemplo.categorias.map((c) => `<button class="chip" data-filtro="${c.id}" aria-pressed="${estado.filtro === c.id}"><span class="ponto" style="background:${c.cor}"></span>${esc(c.nome)}</button>`).join('')}
-    </div>
+  return `
     ${Object.entries(porDia).map(([dia, ls]) => `
       <div class="dia">${nomeDia(dia)}</div>
       <div class="grupo">${ls.map((l) => { const c = cat(l.cat); return `
-        <button class="item">${selo(c)}
+        <div class="item">${selo(c)}
           <span class="meio"><span class="obs">${esc(l.obs || c.nome)}${l.parcela ? ` (${l.parcela})` : ''}</span>
             <span class="meta">${esc(c.nome)}${l.fixo ? ` · ${ic('repeat')} fixo` : ''}${l.parcela ? ` · ${ic('layers')} parcelado` : ''}</span></span>
           <span class="valor">${brl(l.valor)}</span>
-        </button>`; }).join('')}</div>`).join('') || '<p class="nota">Nenhum lançamento neste ciclo</p>'}`;
+        </div>`; }).join('')}</div>`).join('') || '<p class="nota">Nenhum lançamento neste ciclo</p>'}`;
 }
 
 function telaCategorias() {
@@ -184,16 +189,16 @@ function folhaAjustes() {
     <div class="folha-topo"><button class="icone-btn" data-fechar aria-label="Fechar">${ic('x')}</button><h2>Ajustes</h2><span style="width:44px"></span></div>
     <div class="secao" style="padding-top:8px">Backup</div>
     <div class="grupo">
-      <button class="ajuste">${ic('upload')}Exportar backup<span class="direita">último: 28 nov</span></button>
-      <button class="ajuste">${ic('download')}Importar backup</button>
+      <div class="ajuste inativo">${ic('upload')}Exportar backup<span class="direita">em breve</span></div>
+      <div class="ajuste inativo">${ic('download')}Importar backup<span class="direita">em breve</span></div>
     </div>
-    <p class="nota">Os dados ficam só neste iPhone. Salve o arquivo no iCloud Drive para não perder nada.</p>
+    <p class="nota">O backup chega junto com o salvamento permanente dos dados.</p>
     <div class="secao">Ciclo</div>
     <div class="grupo">
-      <div class="ajuste">${ic('calendar')}Dia de início<span class="direita">dia ${DIA_INICIO}</span></div>
+      <div class="ajuste">${ic('calendar')}Dia de início do ciclo<span class="direita">dia ${DIA_INICIO}</span></div>
     </div>
     <div class="secao">Sobre</div>
-    <div class="grupo"><div class="ajuste">GoodCoin<span class="direita">v0.6 · prévia</span></div></div>`);
+    <div class="grupo"><div class="ajuste">GoodCoin<span class="direita">v0.7 · prévia</span></div></div>`);
 }
 
 function telaAno() {
@@ -326,6 +331,7 @@ for (const d of [folha, lista]) {
     if (dy > 100 || (rapido && dy > 30)) fecharFolha(d);
     else d.style.transform = '';
   });
+  d.addEventListener('pointercancel', () => { if (arraste) { arraste = null; d.style.transition = ''; d.style.transform = ''; } });
   d.addEventListener('cancel', (e) => { e.preventDefault(); fecharFolha(d); });
 }
 
@@ -341,8 +347,8 @@ function folhaNovoGasto() {
     <button class="campo campo-btn" data-escolher-cat><span class="rot">Categoria</span><span class="escolhida" id="f-cat"><span class="vazio">Escolher</span></span>${ic('chevron-right')}</button>
     <div class="campo"><label for="f-data" id="f-rot-data">Data</label><input id="f-data" type="date" value="${iso(new Date())}"></div>
     <div id="f-parcelado" hidden>
-      <div class="campo"><label for="f-n">Parcelas</label><select id="f-n">${Array.from({ length: 47 }, (_, i) => opc(`${i + 2}×`, String(i + 2), '2')).join('')}</select></div>
-      <div class="campo"><label for="f-freq">Frequência</label><select id="f-freq">${opc('Semanal', 'semanal')}${opc('Quinzenal (15 dias)', 'quinzenal')}${opc('Mensal', 'mensal', 'mensal')}${opc('Anual', 'anual')}</select></div>
+      <div class="campo seletor"><label for="f-n">Parcelas</label><span class="mostra"></span>${ic('chevrons-up-down')}<select id="f-n">${Array.from({ length: 47 }, (_, i) => opc(`${i + 2}×`, String(i + 2), '2')).join('')}</select></div>
+      <div class="campo seletor"><label for="f-freq">Frequência</label><span class="mostra"></span>${ic('chevrons-up-down')}<select id="f-freq">${opc('Semanal', 'semanal')}${opc('Quinzenal (15 dias)', 'quinzenal')}${opc('Mensal', 'mensal', 'mensal')}${opc('Anual', 'anual')}</select></div>
     </div>
     <div class="campo"><label for="f-obs">Observação</label><input id="f-obs" placeholder="Opcional" autocomplete="off"></div>
     <p class="dica" id="f-resumo"></p>
@@ -351,6 +357,7 @@ function folhaNovoGasto() {
   folha.dataset.tipo = 'vista';
   delete folha.dataset.cat;
   atualizarFormGasto();
+  folha.querySelector('#f-valor').focus(); // já abre o teclado numérico
 }
 
 // Mostra os campos de cada tipo e o resumo do que vai ser lançado.
@@ -359,6 +366,7 @@ function atualizarFormGasto() {
   if (!$('f-valor')) return;
   const tipo = folha.dataset.tipo, valor = centavos($('f-valor').value), data = $('f-data').value;
   $('f-parcelado').hidden = tipo !== 'parcelado';
+  folha.querySelectorAll('.seletor').forEach((d) => { d.querySelector('.mostra').textContent = d.querySelector('select').selectedOptions[0].text; });
   $('f-dica-valor').hidden = tipo !== 'parcelado';
   $('f-rot-data').textContent = { vista: 'Data', parcelado: '1ª parcela', fixo: 'Começa em' }[tipo];
   let resumo = '';
@@ -409,10 +417,53 @@ function folhaCategoria(id) {
     <div class="grade-cores" role="group" aria-label="Cor">${PALETA.map(([n, h]) => `<button aria-label="${n}" aria-pressed="${h === c.cor}" data-cor="${h}" style="background:${h}"></button>`).join('')}</div>
     <div class="subtitulo">Ícone</div>
     <div class="grade-icones" role="group" aria-label="Ícone">${ICONES.map((n) => `<button aria-label="${n}" aria-pressed="${n === c.icone}" data-icone="${n}">${ic(n)}</button>`).join('')}</div>
-    <button class="btn primario" data-fechar>Salvar categoria</button>
-    ${id ? '<button class="btn perigo" data-fechar style="margin-top:8px">Apagar categoria</button>' : ''}`);
+    <p class="erro" id="c-erro" role="alert"></p>
+    <button class="btn primario" data-salvar-cat="${id || ''}">Salvar categoria</button>
+    ${id ? `<button class="btn perigo" data-apagar-cat="${id}" style="margin-top:8px">Apagar categoria</button>` : ''}`);
   folha.dataset.cor = c.cor;
   folha.dataset.icone = c.icone;
+}
+
+function salvarCategoria(id) {
+  const nome = folha.querySelector('#c-nome').value.trim();
+  const limite = centavos(folha.querySelector('#c-lim').value);
+  const repetido = exemplo.categorias.some((c) => c.id !== id && c.nome.toLowerCase() === nome.toLowerCase());
+  const erro = !nome ? 'Digite o nome' : repetido ? 'Já existe uma categoria com esse nome' : '';
+  folha.querySelector('#c-erro').textContent = erro;
+  if (erro) return;
+  const dados = { nome, limite, cor: folha.dataset.cor, icone: folha.dataset.icone };
+  if (id) Object.assign(cat(id), dados);
+  else exemplo.categorias.push({ id: Math.max(0, ...exemplo.categorias.map((c) => c.id)) + 1, ...dados });
+  fecharFolha();
+  render();
+}
+
+// Apagar nunca some com lançamentos: se a categoria tem algum, você escolhe para onde eles vão.
+function apagarCategoria(id) {
+  const c = cat(id), n = exemplo.lancamentos.filter((l) => l.cat === id).length;
+  const outras = exemplo.categorias.filter((x) => x.id !== id);
+  const topo = `<div class="folha-topo"><button class="icone-btn" data-fechar aria-label="Cancelar">${ic('x')}</button><h2>Apagar ${esc(c.nome)}</h2><span style="width:44px"></span></div>`;
+  if (!n) {
+    abrirFolha(`${topo}<p class="dica" style="padding:12px 0 20px">Essa categoria não tem lançamentos</p>
+      <button class="btn perigo-cheio" data-confirmar-apagar="${id}">Apagar categoria</button>
+      <button class="btn secundario" data-fechar style="margin-top:8px">Cancelar</button>`, lista);
+  } else if (!outras.length) {
+    abrirFolha(`${topo}<p class="dica" style="padding:12px 0 20px">Crie outra categoria antes, para onde os ${n} lançamentos possam ir</p>
+      <button class="btn secundario" data-fechar>Entendi</button>`, lista);
+  } else {
+    abrirFolha(`${topo}<p class="dica" style="padding:4px 0 12px">Ela tem ${n} lançamento${n > 1 ? 's' : ''}. Escolha para onde ${n > 1 ? 'eles vão' : 'ele vai'}:</p>
+      <div class="grupo">${outras.map((x) => `<button class="item" data-mover-para="${x.id}" data-apagando="${id}">${selo(x)}<span class="meio"><span class="obs">${esc(x.nome)}</span></span>${ic('chevron-right')}</button>`).join('')}</div>
+      <button class="btn secundario" data-fechar style="margin-top:12px">Cancelar</button>`, lista);
+  }
+}
+
+function concluirApagar(id, destino) {
+  if (destino) exemplo.lancamentos.forEach((l) => { if (l.cat === id) l.cat = destino; });
+  exemplo.categorias = exemplo.categorias.filter((c) => c.id !== id);
+  if (estado.filtro === id) estado.filtro = null;
+  fecharFolha(lista);
+  fecharFolha();
+  render();
 }
 
 // Eventos
@@ -503,11 +554,7 @@ tela.addEventListener('click', (e) => {
 tela.addEventListener('input', (e) => {
   if (e.target.id !== 'busca') return;
   estado.busca = e.target.value;
-  const pos = e.target.selectionStart;
-  render();
-  const i = document.getElementById('busca');
-  i.focus();
-  i.setSelectionRange(pos, pos);
+  tela.querySelector('#itens').innerHTML = listaLancamentos(); // o campo não é recriado, o teclado fica intacto
 });
 
 folha.addEventListener('click', (e) => {
@@ -517,6 +564,8 @@ folha.addEventListener('click', (e) => {
   if ('fechar' in b.dataset) return fecharFolha();
   if ('escolherCat' in b.dataset) return listaCategorias();
   if ('salvarGasto' in b.dataset) return salvarGasto();
+  if ('salvarCat' in b.dataset) return salvarCategoria(Number(b.dataset.salvarCat) || null);
+  if (b.dataset.apagarCat) return apagarCategoria(Number(b.dataset.apagarCat));
   if (b.dataset.tipo) { folha.dataset.tipo = b.dataset.tipo; atualizarFormGasto(); }
   const grupo = b.closest('[role="group"]');
   if (grupo) grupo.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b));
@@ -531,10 +580,29 @@ folha.addEventListener('click', (e) => {
 });
 
 // Campo de dinheiro: começa em 0,00 e cada número novo entra pela direita (1 → 0,01 → 0,12 → 1,23).
+// Trabalha com o valor em centavos e ignora onde está o cursor, então a ordem dos números nunca embaralha.
+const MAX_CENTAVOS = 999999999; // R$ 9.999.999,99
+folha.addEventListener('beforeinput', (e) => {
+  const i = e.target;
+  if (!('dinheiro' in i.dataset)) return;
+  let c = centavos(i.value);
+  if (e.inputType === 'insertText' || e.inputType === 'insertReplacementText') {
+    const dig = (e.data || '').replace(/\D/g, '');
+    for (const d of dig) c = c * 10 + Number(d);
+  } else if (e.inputType.startsWith('delete')) {
+    c = Math.floor(c / 10);
+  } else if (e.inputType === 'insertFromPaste') {
+    c = centavos(e.data || e.dataTransfer?.getData('text') || '');
+  } else return; // outros casos caem no 'input' abaixo
+  e.preventDefault();
+  i.value = fmtValor(Math.min(c, MAX_CENTAVOS));
+  i.setSelectionRange(i.value.length, i.value.length);
+  i.dispatchEvent(new Event('input', { bubbles: true }));
+});
 folha.addEventListener('input', (e) => {
   const i = e.target;
   if ('dinheiro' in i.dataset) {
-    i.value = fmtValor(Math.min(centavos(i.value), 999999999)); // até R$ 9.999.999,99
+    i.value = fmtValor(Math.min(centavos(i.value), MAX_CENTAVOS));
     i.setSelectionRange(i.value.length, i.value.length);
   }
   atualizarFormGasto();
@@ -549,6 +617,8 @@ lista.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if ('fechar' in b.dataset) return fecharFolha(lista);
+  if (b.dataset.confirmarApagar) return concluirApagar(Number(b.dataset.confirmarApagar));
+  if (b.dataset.moverPara) return concluirApagar(Number(b.dataset.apagando), Number(b.dataset.moverPara));
   if (b.dataset.catId) {
     const c = cat(Number(b.dataset.catId));
     folha.dataset.cat = c.id;
@@ -564,5 +634,10 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 render();
 crescerBarras();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) {
+  // Quando uma versão nova assume, recarrega sozinho (só se já havia uma versão antiga rodando).
+  const havia = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (havia) location.reload(); });
+  navigator.serviceWorker.register('sw.js');
+}
 navigator.storage?.persist?.();

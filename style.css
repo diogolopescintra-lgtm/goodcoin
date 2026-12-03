@@ -189,6 +189,16 @@ main {
 .chip.voltar svg { width: 16px; height: 16px; }
 #lista { z-index: 2; max-height: 80dvh; overflow-y: auto; }
 
+/* Seletores: o select nativo fica invisível por cima, e o texto aparece alinhado à direita */
+.campo.seletor { position: relative; }
+.campo.seletor .mostra { margin-left: auto; color: var(--txt); }
+.campo.seletor > svg { width: 16px; height: 16px; color: var(--mut); }
+.campo.seletor select { position: absolute; inset: 0; opacity: 0; width: 100%; }
+.campo input[type="date"]::-webkit-date-and-time-value { text-align: right; }
+.campo input[type="date"] { min-height: 24px; }
+.ajuste.inativo { color: var(--mut); }
+.btn.perigo-cheio { background: var(--neg); color: #fff; }
+
 /* Barra de abas */
 .abas {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
@@ -211,7 +221,9 @@ main {
   padding: 8px 16px calc(env(safe-area-inset-bottom) + 16px);
 }
 /* Curva e tempos das folhas do próprio iOS; só transform e opacity, que a GPU anima sem travar */
-.folha { transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1); will-change: transform; touch-action: pan-y; }
+.folha { transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1); will-change: transform; }
+/* Alça e topo da folha recebem o arraste; sem isso o iOS trata o gesto como rolagem */
+.folha .alca, .folha .folha-topo { touch-action: none; }
 .folha[open] { animation: subir 420ms cubic-bezier(0.32, 0.72, 0, 1); }
 .folha.saindo { animation: descer 260ms cubic-bezier(0.32, 0.72, 0, 1) forwards; }
 .folha::backdrop { background: rgba(0, 0, 0, 0.55); animation: escurecer 420ms ease; }
