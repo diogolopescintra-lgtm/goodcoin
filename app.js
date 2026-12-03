@@ -4,7 +4,7 @@ import {
   adicionarLancamentos, atualizarLancamentos, apagarLancamentos, montarBackup, validarBackup, importar,
 } from './db.js';
 
-const VERSAO_APP = 'v1.0';
+const VERSAO_APP = 'v1.2';
 
 const PALETA = [
   ['Esmeralda', '#4fae84'], ['Teal', '#3aa5ad'], ['Azul', '#5b8fd9'], ['Índigo', '#7a7ee0'], ['Ameixa', '#ab6cc0'],
@@ -133,7 +133,7 @@ function telaMes() {
 function telaLancamentos() {
   titulo('Lançamentos', estado.ciclo.nome, 'ciclo');
   return `${voltarAoAtual()}
-    <label class="busca">${ic('search')}<span class="sr">Buscar</span><input type="search" id="busca" placeholder="Buscar" value="${esc(estado.busca)}" autocomplete="off"></label>
+    <label class="busca">${ic('search')}<span class="sr">Buscar</span><input type="search" id="busca" placeholder="Buscar" value="${esc(estado.busca)}" autocomplete="off" autocorrect="off" enterkeyhint="search"></label>
     <div class="filtros" role="group" aria-label="Filtrar por categoria">
       <button class="chip" data-filtro="" aria-pressed="${!estado.filtro}">Todas</button>
       ${dados.categorias.map((c) => `<button class="chip" data-filtro="${c.id}" aria-pressed="${estado.filtro === c.id}"><span class="ponto" style="background:${c.cor}"></span>${esc(c.nome)}</button>`).join('')}
@@ -288,12 +288,16 @@ function avisar(html, tipo = '') {
 aviso.addEventListener('click', () => aviso.classList.remove('visivel'));
 
 // Toda gravação passa por aqui: se o iPhone recusar, nada some da tela e você fica sabendo.
+// Enquanto uma gravação não termina, outros toques em Salvar/Apagar são ignorados (nada duplica).
+let gravando = false;
 async function seguro(acao) {
+  if (gravando) return false;
+  gravando = true;
   try { await acao(); return true; } catch (e) {
     console.error(e);
     avisar(`${ic('circle-alert')}<span>Não foi possível salvar. ${esc(e.message || '')}</span>`, 'erro');
     return false;
-  }
+  } finally { gravando = false; }
 }
 
 // 80% e 100%: um aviso por categoria por ciclo, no momento em que você salva.
@@ -302,7 +306,7 @@ async function conferirAlertas(lancs) {
   const pares = new Map();
   for (const l of lancs) {
     const c = cicloDe(deIso(l.data));
-    if (c.inicio <= atual.inicio) pares.set(`${c.inicio}|${l.cat}`, c); // parcelas futuras avisam quando o ciclo delas chegar e você lançar algo
+    if (c.inicio <= atual.inicio) pares.set(`${c.inicio.slice(0, 7)}|${l.cat}`, c); // parcelas futuras avisam quando o ciclo delas chegar e você lançar algo
   }
   const marcados = { ...(dados.meta.alertas || {}) };
   const linhas = [];
@@ -326,7 +330,13 @@ async function conferirAlertas(lancs) {
 
 // ---------------- Folhas ----------------
 function abrirFolha(html, d = folha) {
-  d.innerHTML = `<div class="alca"></div>${html}`;
+  d.innerHTML = html;
+  // O aviso de erro e os botões do fim vão para um rodapé fixo; só o meio da folha rola.
+  const rodape = document.createElement('div');
+  rodape.className = 'rodape';
+  for (let el = d.lastElementChild; el?.matches('.btn, .erro'); ) { const ant = el.previousElementSibling; rodape.prepend(el); el = ant; }
+  d.append(rodape.childElementCount ? rodape : Object.assign(document.createElement('div'), { className: 'fim-folha' }));
+  d.scrollTop = 0;
   d.classList.remove('saindo');
   d.style.transform = '';
   if (!d.open) d.showModal();
@@ -341,13 +351,13 @@ function fecharFolha(d = folha) {
 }
 
 const foraDaFolha = (e, d) => e.target === d && e.clientY < d.getBoundingClientRect().top; // toque no fundo escuro
-const topoFolha = (t) => `<div class="folha-topo"><button class="icone-btn" data-fechar aria-label="Fechar">${ic('x')}</button><h2 tabindex="-1">${t}</h2><span style="width:44px"></span></div>`;
+const topoFolha = (t) => `<div class="folha-cabeca"><div class="alca"></div><div class="folha-topo"><button class="icone-btn" data-fechar aria-label="Fechar">${ic('x')}</button><h2 tabindex="-1">${t}</h2><span style="width:44px"></span></div></div>`;
 
 // Arrastar a folha para baixo pela alça ou pelo topo fecha, como nas folhas do iOS.
 for (const d of [folha, lista]) {
   let arraste = null;
   d.addEventListener('pointerdown', (e) => {
-    if (!e.target.closest('.alca, .folha-topo') || e.target.closest('button')) return;
+    if (!e.target.closest('.folha-cabeca') || e.target.closest('button')) return;
     arraste = { y: e.clientY, t: performance.now(), dy: 0 };
     d.setPointerCapture(e.pointerId);
     d.style.transition = 'none';
@@ -380,7 +390,7 @@ function folhaNovoGasto() {
     <div class="segmentado" role="group" aria-label="Tipo">
       <button aria-pressed="true" data-tipo="vista">À vista</button><button aria-pressed="false" data-tipo="parcelado">Parcelado</button>
     </div>
-    <div class="campo-valor"><span>R$</span><input id="f-valor" data-dinheiro inputmode="numeric" value="0,00" aria-label="Valor" autocomplete="off"></div>
+    <div class="campo-valor"><span>R$</span><input id="f-valor" data-dinheiro inputmode="numeric" value="0,00" aria-label="Valor" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
     <p class="dica" id="f-dica-valor" hidden>Valor total da compra</p>
     <button class="campo campo-btn" data-escolher-cat><span class="rot">Categoria</span><span class="escolhida" id="f-cat">${linhaCat()}</span>${ic('chevron-right')}</button>
     <div class="campo"><label for="f-data" id="f-rot-data">Data</label><input id="f-data" type="date" value="${iso(new Date())}"></div>
@@ -388,7 +398,7 @@ function folhaNovoGasto() {
       <div class="campo seletor"><label for="f-n">Parcelas</label><span class="mostra"></span>${ic('chevrons-up-down')}<select id="f-n">${Array.from({ length: 47 }, (_, i) => opc(`${i + 2}×`, String(i + 2), '2')).join('')}</select></div>
       <div class="campo seletor"><label for="f-freq">Frequência</label><span class="mostra"></span>${ic('chevrons-up-down')}<select id="f-freq">${opc('Semanal', 'semanal')}${opc('Quinzenal (15 dias)', 'quinzenal')}${opc('Mensal', 'mensal', 'mensal')}${opc('Anual', 'anual')}</select></div>
     </div>
-    <div class="campo"><label for="f-obs">Observação</label><input id="f-obs" placeholder="Opcional" autocomplete="off" maxlength="80"></div>
+    <div class="campo"><label for="f-obs">Observação</label><input id="f-obs" placeholder="Opcional" autocomplete="off" maxlength="80" autocapitalize="sentences" enterkeyhint="done"></div>
     <p class="dica" id="f-resumo"></p>
     <p class="erro" id="f-erro" role="alert"></p>
     <button class="btn primario" data-salvar-gasto>Salvar gasto</button>`);
@@ -404,11 +414,11 @@ function folhaEditarGasto(id) {
   if (!l) return;
   abrirFolha(`
     ${topoFolha(l.grupo ? `Parcela ${l.pi} de ${l.pn}` : 'Editar gasto')}
-    <div class="campo-valor"><span>R$</span><input id="f-valor" data-dinheiro inputmode="numeric" value="${fmtValor(l.valor)}" aria-label="Valor" autocomplete="off"></div>
+    <div class="campo-valor"><span>R$</span><input id="f-valor" data-dinheiro inputmode="numeric" value="${fmtValor(l.valor)}" aria-label="Valor" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
     ${l.grupo ? '<p class="dica">Valor desta parcela</p>' : ''}
     <button class="campo campo-btn" data-escolher-cat><span class="rot">Categoria</span><span class="escolhida" id="f-cat">${linhaCat(cat(l.cat))}</span>${ic('chevron-right')}</button>
     <div class="campo"><label for="f-data">Data</label><input id="f-data" type="date" value="${l.data}"></div>
-    <div class="campo"><label for="f-obs">Observação</label><input id="f-obs" placeholder="Opcional" autocomplete="off" maxlength="80" value="${esc(l.obs)}"></div>
+    <div class="campo"><label for="f-obs">Observação</label><input id="f-obs" placeholder="Opcional" autocomplete="off" maxlength="80" autocapitalize="sentences" enterkeyhint="done" value="${esc(l.obs)}"></div>
     <p class="erro" id="f-erro" role="alert"></p>
     <button class="btn primario" data-salvar-edicao="${l.id}">Salvar alterações</button>
     <button class="btn perigo" data-apagar-lanc="${l.id}" style="margin-top:8px">Apagar ${l.grupo ? 'parcela' : 'gasto'}</button>`);
@@ -462,6 +472,7 @@ async function salvarGasto() {
   const botao = folha.querySelector('[data-salvar-gasto]');
   botao.disabled = true; // evita salvar duas vezes com toque duplo
   if (!(await seguro(() => adicionarLancamentos(novos)))) { botao.disabled = false; return; }
+  tremer();
   fecharFolha();
   mudarCiclo(cicloDe(deIso(f.data))); // mostra o ciclo onde o gasto entrou
   conferirAlertas(novos);
@@ -544,8 +555,8 @@ function folhaCategoria(id) {
   abrirFolha(`
     ${topoFolha(id ? 'Editar categoria' : 'Nova categoria')}
     <div style="display:flex;justify-content:center;padding:12px 0" id="previa"><span class="selo grande" style="background:${c.cor}2e;color:${c.cor}">${ic(c.icone)}</span></div>
-    <div class="campo"><label for="c-nome">Nome</label><input id="c-nome" value="${esc(c.nome)}" placeholder="Mercado" autocomplete="off" maxlength="40"></div>
-    <div class="campo"><label for="c-lim">Limite</label><span class="prefixo">R$</span><input id="c-lim" data-dinheiro inputmode="numeric" value="${fmtValor(lim)}" autocomplete="off"></div>
+    <div class="campo"><label for="c-nome">Nome</label><input id="c-nome" value="${esc(c.nome)}" placeholder="Mercado" autocomplete="off" maxlength="40" autocapitalize="words" enterkeyhint="done"></div>
+    <div class="campo"><label for="c-lim">Limite</label><span class="prefixo">R$</span><input id="c-lim" data-dinheiro inputmode="numeric" value="${fmtValor(lim)}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
     <p class="dica" style="text-align:left;padding-top:6px">${id ? `Mudar o limite vale a partir de ${atual.nome}. Os meses anteriores continuam com o limite da época.` : 'Valor máximo que você quer gastar nesta categoria por mês'}</p>
     <div class="subtitulo">Cor</div>
     <div class="grade-cores" role="group" aria-label="Cor">${PALETA.map(([n, h]) => `<button aria-label="${n}" aria-pressed="${h === c.cor}" data-cor="${h}" style="background:${h}"></button>`).join('')}</div>
@@ -718,21 +729,21 @@ const ORDEM = ['mes', 'lancamentos', 'ano', 'categorias'];
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 const calmo = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rolagem = {}; // cada aba lembra onde você parou, como num app
-let transicao = null;
+let transicao = 0;
 
-function trocarTela(mudar, dir = 0, depois = () => {}) {
-  const aplicar = () => { mudar(); render(); depois(); };
-  if (calmo()) return aplicar();
-  document.documentElement.dataset.dir = dir > 0 ? 'frente' : dir < 0 ? 'tras' : '';
-  transicao?.skipTransition();
-  if (document.startViewTransition) {
-    transicao = document.startViewTransition(aplicar);
-    transicao.ready.then(() => crescerBarras(), () => {});
-  } else {
-    aplicar();
-    tela.animate([{ opacity: 0, transform: `translateX(${dir * 20}px)` }, { opacity: 1, transform: 'none' }], { duration: 340, easing: EASE });
-    crescerBarras();
-  }
+// Só o conteúdo do meio se mexe: a tela atual sai rápido e a nova entra de lado.
+// O estado muda na hora (dois toques seguidos nas setas andam dois meses); só o desenho espera a saída.
+async function trocarTela(mudar, dir = 0, depois = () => {}) {
+  mudar();
+  const minha = ++transicao;
+  if (calmo()) { render(); depois(); return; }
+  const sai = tela.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${-dir * 14}px)` }], { duration: 110, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
+  await sai.finished.catch(() => {});
+  if (minha !== transicao) return; // outro toque já pediu outra tela
+  render(); depois();
+  sai.cancel();
+  tela.animate([{ opacity: 0, transform: `translateX(${dir * 22}px)` }, { opacity: 1, transform: 'none' }], { duration: 340, easing: EASE });
+  crescerBarras();
 }
 
 function crescerBarras(dentro = tela) {
@@ -742,8 +753,8 @@ function crescerBarras(dentro = tela) {
 }
 
 function irPara(aba) {
-  rolagem[estado.aba] = scrollY;
-  trocarTela(() => { estado.aba = aba; }, Math.sign(ORDEM.indexOf(aba) - ORDEM.indexOf(estado.aba)), () => scrollTo(0, rolagem[aba] || 0));
+  rolagem[estado.aba] = tela.scrollTop;
+  trocarTela(() => { estado.aba = aba; }, Math.sign(ORDEM.indexOf(aba) - ORDEM.indexOf(estado.aba)), () => { tela.scrollTop = rolagem[aba] || 0; });
 }
 
 function mudarCiclo(novo) {
@@ -758,7 +769,7 @@ function vigiarTitulo() {
   if (!vigia || alto !== alturaVigia) {
     vigia?.disconnect();
     alturaVigia = alto;
-    vigia = new IntersectionObserver(([e]) => document.body.classList.toggle('rolou', !e.isIntersecting), { rootMargin: `-${alto}px 0px 0px 0px` });
+    vigia = new IntersectionObserver(([e]) => document.body.classList.toggle('rolou', !e.isIntersecting), { root: tela, rootMargin: `-${alto}px 0px 0px 0px` });
   }
   vigia.disconnect();
   if (h1) vigia.observe(h1);
@@ -768,7 +779,7 @@ function vigiarTitulo() {
 document.querySelector('.abas').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.aba === estado.aba) return window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (b.dataset.aba === estado.aba) return tela.scrollTo({ top: 0, behavior: 'smooth' });
   irPara(b.dataset.aba);
 });
 
@@ -890,6 +901,44 @@ lista.addEventListener('click', (e) => {
   }
 });
 
+// Ao voltar para o app (ele fica aberto em segundo plano por dias): se o ciclo virou, mostra o novo.
+let cicloAberto = null;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !estado.ciclo) return;
+  const atual = cicloDe(new Date());
+  if (cicloAberto && atual.inicio !== cicloAberto) {
+    if (estado.ciclo.inicio === cicloAberto) estado.ciclo = atual; // estava olhando o "mês atual": acompanha a virada
+    estado.ano = atual.ano; estado.mesSel = atual.mes;
+    render();
+    talvezLembrarBackup();
+  } else render(); // atualiza "hoje" na lista e o "Voltar para"
+  cicloAberto = atual.inicio;
+});
+
+// Gestos de navegador que um app não tem: zoom com dois dedos.
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+
+// Teclado como num app: "OK" fecha o teclado, e tocar fora de um campo também.
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.matches('input:not([type=date])')) { e.preventDefault(); e.target.blur(); }
+});
+for (const d of [folha, lista]) {
+  d.addEventListener('pointerdown', (e) => {
+    const ativo = document.activeElement;
+    if (ativo?.matches('input') && !e.target.closest('input, select, label, button')) ativo.blur(); // botões não: o toque não pode "errar" o botão enquanto o teclado fecha
+  });
+}
+
+// Vibração leve ao salvar (iOS 18+). Truque conhecido: um interruptor nativo escondido vibra ao ser tocado.
+const tremer = (() => {
+  const l = document.createElement('label');
+  l.ariaHidden = 'true';
+  l.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-9px';
+  l.innerHTML = '<input type="checkbox" switch tabindex="-1">';
+  document.body.append(l);
+  return () => { try { l.click(); } catch {} };
+})();
+
 // Sem isso o iOS não mostra o estado :active (o "afundar" do toque).
 document.addEventListener('touchstart', () => {}, { passive: true });
 
@@ -906,6 +955,7 @@ async function iniciar() {
   estado.ciclo = cicloDe(new Date());
   estado.ano = estado.ciclo.ano;
   estado.mesSel = estado.ciclo.mes;
+  cicloAberto = estado.ciclo.inicio;
   render();
   crescerBarras();
   navigator.storage?.persist?.(); // pede ao iOS para nunca apagar os dados por falta de espaço
@@ -916,6 +966,8 @@ iniciar();
 if ('serviceWorker' in navigator) {
   // Quando uma versão nova assume, recarrega sozinho (só se já havia uma versão antiga rodando).
   const havia = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (havia) location.reload(); });
+  // Nunca recarrega com uma folha aberta (você pode estar digitando um gasto): espera ela fechar.
+  const recarregar = () => { if (folha.open || lista.open) return setTimeout(recarregar, 1000); location.reload(); };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (havia) recarregar(); });
   navigator.serviceWorker.register('sw.js');
 }

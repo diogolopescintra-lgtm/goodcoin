@@ -52,7 +52,8 @@ async function carregar() {
 // para a memória ser sempre igual ao que está salvo.
 async function gravar(fn, { alterou = true } = {}) {
   await new Promise((ok, erro) => {
-    const t = db.transaction(LOJAS, 'readwrite');
+    // 'strict': só avisa que salvou depois de gravado de fato no armazenamento do iPhone
+    const t = db.transaction(LOJAS, 'readwrite', { durability: 'strict' });
     const s = { c: t.objectStore('categorias'), l: t.objectStore('lancamentos'), m: t.objectStore('meta') };
     try { fn(s); } catch (e) { t.abort(); return erro(e); }
     if (alterou) s.m.put({ chave: 'alterado', valor: true }); // avisa o pop-up de backup
@@ -65,10 +66,11 @@ async function gravar(fn, { alterou = true } = {}) {
 
 export const gravarMeta = (chave, valor, alterou = false) => gravar((s) => s.m.put({ chave, valor }), { alterou });
 
-// Limite de uma categoria num ciclo: o último registro do histórico que já valia no início do ciclo.
+// Limite de uma categoria num ciclo: o último registro do histórico que já valia naquele ciclo.
+// Compara só ano e mês do início do ciclo, para continuar certo se você mudar o dia de início.
 export function limiteNoCiclo(c, inicio) {
   let v = 0;
-  for (const l of c.limites) if (l.desde <= inicio) v = l.valor;
+  for (const l of c.limites) if (l.desde.slice(0, 7) <= inicio.slice(0, 7)) v = l.valor;
   return v;
 }
 
@@ -85,7 +87,7 @@ export function editarCategoria(id, { nome, cor, icone, limite }, inicioAtual) {
   Object.assign(c, { nome, cor, icone });
   if (limiteNoCiclo(c, inicioAtual) !== limite) {
     const ult = c.limites.at(-1);
-    if (ult.desde === inicioAtual) ult.valor = limite;
+    if (ult.desde.slice(0, 7) === inicioAtual.slice(0, 7)) ult.valor = limite;
     else c.limites.push({ desde: inicioAtual, valor: limite });
   }
   return gravar((s) => s.c.put(c));
