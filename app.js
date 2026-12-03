@@ -193,7 +193,7 @@ function folhaAjustes() {
       <div class="ajuste">${ic('calendar')}Dia de início<span class="direita">dia ${DIA_INICIO}</span></div>
     </div>
     <div class="secao">Sobre</div>
-    <div class="grupo"><div class="ajuste">GoodCoin<span class="direita">v0.4 · prévia</span></div></div>`);
+    <div class="grupo"><div class="ajuste">GoodCoin<span class="direita">v0.5 · prévia</span></div></div>`);
 }
 
 function telaAno() {
@@ -281,6 +281,7 @@ function render() {
   tela.innerHTML = `<header class="cab"><div><h1>${esc(texto)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</div>
     ${setas ? `<div class="setas">${seta(-1, 'Anterior')}${seta(1, 'Próximo')}</div>` : ''}</header>${corpo}`;
   document.getElementById('titulo').textContent = texto;
+  vigiarTitulo();
   document.querySelectorAll('.abas [data-aba]').forEach((b) => b.toggleAttribute('aria-current', b.dataset.aba === estado.aba));
   document.querySelector('.abas [aria-current]')?.setAttribute('aria-current', 'page');
 }
@@ -384,9 +385,8 @@ function salvarGasto() {
   } else {
     exemplo.lancamentos.push({ data, valor, cat: catId, obs, fixo: tipo === 'fixo' });
   }
-  estado.ciclo = cicloDe(deIso(data)); // mostra o ciclo onde o gasto entrou
   fecharFolha();
-  render();
+  mudarCiclo(cicloDe(deIso(data))); // mostra o ciclo onde o gasto entrou
 }
 
 function listaCategorias() {
@@ -423,11 +423,60 @@ document.querySelector('.abas').addEventListener('click', (e) => {
   irPara(b.dataset.aba);
 });
 
-// Troca de aba com transição suave (Safari 18+); em versões antigas troca na hora.
+// Movimento: troca de tela com a nova entrando de lado (direção conforme a ordem das abas ou do tempo)
+// e as barras crescendo. No iOS 18+ a tela antiga e a nova se cruzam; antes disso, a nova entra com fade.
+const ORDEM = ['mes', 'lancamentos', 'ano', 'categorias'];
+const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const calmo = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rolagem = {}; // cada aba lembra onde você parou, como num app
+let transicao = null;
+
+function trocarTela(mudar, dir = 0, depois = () => {}) {
+  const aplicar = () => { mudar(); render(); depois(); };
+  if (calmo()) return aplicar();
+  document.documentElement.dataset.dir = dir > 0 ? 'frente' : dir < 0 ? 'tras' : '';
+  transicao?.skipTransition();
+  if (document.startViewTransition) {
+    transicao = document.startViewTransition(aplicar);
+    transicao.ready.then(crescerBarras, () => {});
+  } else {
+    aplicar();
+    tela.animate([{ opacity: 0, transform: `translateX(${dir * 20}px)` }, { opacity: 1, transform: 'none' }], { duration: 340, easing: EASE });
+    crescerBarras();
+  }
+}
+
+function crescerBarras(dentro = tela) {
+  if (calmo()) return;
+  dentro.querySelectorAll('.barra > i').forEach((el, k) =>
+    el.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 650, delay: 80 + Math.min(k, 8) * 35, easing: EASE, fill: 'backwards' }));
+}
+
 function irPara(aba) {
-  const trocar = () => { estado.aba = aba; render(); window.scrollTo(0, 0); };
-  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(trocar);
-  else trocar();
+  rolagem[estado.aba] = scrollY;
+  trocarTela(() => { estado.aba = aba; }, Math.sign(ORDEM.indexOf(aba) - ORDEM.indexOf(estado.aba)), () => scrollTo(0, rolagem[aba] || 0));
+}
+
+function mudarCiclo(novo) {
+  trocarTela(() => { estado.ciclo = novo; }, Math.sign(novo.inicio.localeCompare(estado.ciclo.inicio)));
+}
+
+// O título pequeno da barra de cima aparece quando o título grande sai da tela (sem ouvir cada pixel de rolagem).
+function vigiarTitulo() {
+  vigiaAtual?.disconnect();
+  const h1 = tela.querySelector('.cab h1');
+  if (!h1) return;
+  // rootMargin precisa ser recriado com a altura real da barra de cima (muda com a Dynamic Island)
+  const alto = document.querySelector('.barra-topo').offsetHeight;
+  vigiaCom(alto).observe(h1);
+}
+let vigiaAtual = null, alturaVigia = 0;
+function vigiaCom(alto) {
+  if (vigiaAtual && alto === alturaVigia) return vigiaAtual;
+  vigiaAtual?.disconnect();
+  alturaVigia = alto;
+  vigiaAtual = new IntersectionObserver(([e]) => document.body.classList.toggle('rolou', !e.isIntersecting), { rootMargin: `-${alto}px 0px 0px 0px` });
+  return vigiaAtual;
 }
 
 document.getElementById('novo').addEventListener('click', folhaNovoGasto);
@@ -436,12 +485,18 @@ document.getElementById('ajustes').addEventListener('click', folhaAjustes);
 tela.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.ano) { estado.ano += Number(b.dataset.ano); render(); }
-  else if (b.dataset.ciclo) { estado.ciclo = ciclo(estado.ciclo.ano, estado.ciclo.mes + Number(b.dataset.ciclo)); render(); }
-  else if ('cicloAtual' in b.dataset) { estado.ciclo = cicloDe(new Date()); render(); }
+  if (b.dataset.ano) { const d = Number(b.dataset.ano); trocarTela(() => { estado.ano += d; }, d); }
+  else if (b.dataset.ciclo) mudarCiclo(ciclo(estado.ciclo.ano, estado.ciclo.mes + Number(b.dataset.ciclo)));
+  else if ('cicloAtual' in b.dataset) mudarCiclo(cicloDe(new Date()));
   else if (b.dataset.abrirCat) { estado.filtro = Number(b.dataset.abrirCat); irPara('lancamentos'); }
   else if ('filtro' in b.dataset) { estado.filtro = b.dataset.filtro ? Number(b.dataset.filtro) : null; render(); }
-  else if (b.dataset.mes) { estado.mesSel = Number(b.dataset.mes); render(); }
+  else if (b.dataset.mes) {
+    estado.mesSel = Number(b.dataset.mes);
+    render();
+    const det = tela.querySelector('.detalhe');
+    if (!calmo()) det.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: EASE });
+    crescerBarras(det);
+  }
   else if ('editarCat' in b.dataset) folhaCategoria(Number(b.dataset.editarCat) || null);
 });
 
@@ -503,12 +558,11 @@ lista.addEventListener('click', (e) => {
   }
 });
 
-// Título pequeno na barra de cima aparece quando o título grande sai da tela.
-addEventListener('scroll', () => document.body.classList.toggle('rolou', scrollY > 40), { passive: true });
 // Sem isso o iOS não mostra o estado :active (o "afundar" do toque).
 document.addEventListener('touchstart', () => {}, { passive: true });
 
 render();
+crescerBarras();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 navigator.storage?.persist?.();
