@@ -193,7 +193,7 @@ function folhaAjustes() {
       <div class="ajuste">${ic('calendar')}Dia de início<span class="direita">dia ${DIA_INICIO}</span></div>
     </div>
     <div class="secao">Sobre</div>
-    <div class="grupo"><div class="ajuste">GoodCoin<span class="direita">v0.5 · prévia</span></div></div>`);
+    <div class="grupo"><div class="ajuste">GoodCoin<span class="direita">v0.6 · prévia</span></div></div>`);
 }
 
 function telaAno() {

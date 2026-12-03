@@ -30,7 +30,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 :focus-visible { outline: 2px solid var(--musgo); outline-offset: 2px; }
 
 main {
-  padding: calc(env(safe-area-inset-top) + 56px) 16px calc(env(safe-area-inset-bottom) + 88px);
+  padding: calc(env(safe-area-inset-top) + 56px) calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 88px) calc(env(safe-area-inset-left) + 16px);
   view-transition-name: tela;
   max-width: 560px;
   margin: 0 auto;
@@ -40,7 +40,7 @@ main {
 .barra-topo {
   position: fixed; top: 0; left: 0; right: 0; z-index: 10;
   display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 4px;
-  padding: calc(env(safe-area-inset-top) + 6px) 12px 6px;
+  padding: calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 12px) 6px calc(env(safe-area-inset-left) + 12px);
   background: var(--bg);
   border-bottom: 1px solid transparent;
   transition: border-color 200ms var(--ease);
@@ -193,7 +193,7 @@ main {
 .abas {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
   display: grid; grid-template-columns: repeat(4, 1fr); align-items: center;
-  padding: 6px 8px calc(env(safe-area-inset-bottom) + 6px);
+  padding: 6px calc(env(safe-area-inset-right) + 8px) calc(env(safe-area-inset-bottom) + 6px) calc(env(safe-area-inset-left) + 8px);
   background: var(--card);
   border-top: 1px solid var(--linha);
 }
@@ -206,7 +206,7 @@ main {
 /* Folha (sheet) */
 .folha {
   overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
-  margin: auto auto 0; width: 100%; max-width: 560px; max-height: 92dvh;
+  margin: auto auto 0; width: 100%; max-width: 560px; max-height: calc(100dvh - env(safe-area-inset-top) - 8px); /* nunca sobe até a ilha */
   background: var(--card); color: var(--txt); border: 0; border-radius: 20px 20px 0 0;
   padding: 8px 16px calc(env(safe-area-inset-bottom) + 16px);
 }
