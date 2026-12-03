@@ -1,4 +1,10 @@
-// Prévia funcional: os lançamentos ficam só na memória (somem ao fechar o app). O IndexedDB entra na etapa 2.
+// GoodCoin — interface. Os dados moram em db.js (IndexedDB do iPhone).
+import {
+  dados, abrir, gravarMeta, limiteNoCiclo, criarCategoria, editarCategoria, apagarCategoria,
+  adicionarLancamentos, atualizarLancamentos, apagarLancamentos, montarBackup, validarBackup, importar,
+} from './db.js';
+
+const VERSAO_APP = 'v1.0';
 
 const PALETA = [
   ['Esmeralda', '#4fae84'], ['Teal', '#3aa5ad'], ['Azul', '#5b8fd9'], ['Índigo', '#7a7ee0'], ['Ameixa', '#ab6cc0'],
@@ -13,37 +19,6 @@ const ICONES = [
   'landmark', 'piggy-bank', 'wallet', 'wrench', 'package', 'ticket', 'tree-palm', 'church', 'cigarette', 'trophy', 'tag',
 ];
 
-const DIA_INICIO = 4;
-
-const exemplo = {
-  categorias: [
-    { id: 1, nome: 'Mercado', cor: '#4fae84', icone: 'shopping-cart', limite: 90000 },
-    { id: 2, nome: 'Restaurantes', cor: '#de7a52', icone: 'utensils', limite: 40000 },
-    { id: 3, nome: 'Transporte', cor: '#5b8fd9', icone: 'car', limite: 30000 },
-    { id: 4, nome: 'Casa', cor: '#d6ab45', icone: 'house', limite: 150000 },
-    { id: 5, nome: 'Academia e saúde', cor: '#3aa5ad', icone: 'dumbbell', limite: 45000 },
-    { id: 6, nome: 'Lazer', cor: '#ab6cc0', icone: 'gamepad-2', limite: 20000 },
-  ],
-  lancamentos: [
-    { data: '2026-12-02', valor: 18790, cat: 1, obs: 'Pão de Açúcar' },
-    { data: '2026-12-02', valor: 4200, cat: 3, obs: 'Uber plantão' },
-    { data: '2026-12-01', valor: 13800, cat: 2, obs: 'Jantar Santa Luzia' },
-    { data: '2026-12-01', valor: 9990, cat: 6, obs: 'Fone novo', parcela: '2/5' },
-    { data: '2026-11-30', valor: 142000, cat: 4, obs: 'Condomínio' },
-    { data: '2026-11-28', valor: 21500, cat: 5, obs: 'Mensalidade BJJ' },
-    { data: '2026-11-27', valor: 34700, cat: 2, obs: 'Aniversário' },
-    { data: '2026-11-25', valor: 42450, cat: 1, obs: 'Compra do mês' },
-    { data: '2026-11-20', valor: 12600, cat: 3, obs: 'Combustível' },
-  ],
-};
-
-// Exemplo: total por ciclo de 2026 e peso de cada categoria. Novembro é o ciclo atual; dezembro ainda não começou.
-const exemploAno = {
-  2026: [462000, 341000, 318000, 335000, 302000, 329000, 415000, 324000, 311000, 346000, 300030, null],
-  2025: [418000, 322000, 301000, 296000, 310000, 288000, 392000, 305000, 299000, 315000, 334000, 451000],
-};
-const pesos = (m) => ({ 1: 0.22, 2: m === 11 ? 0.2 : 0.13, 3: 0.09, 4: m === 0 ? 0.42 : 0.38, 5: 0.12, 6: m === 6 ? 0.2 : 0.06 });
-
 const tela = document.getElementById('tela');
 const folha = document.getElementById('folha');
 const lista = document.getElementById('lista');
@@ -51,29 +26,35 @@ const lista = document.getElementById('lista');
 // Utilidades
 const reais = (c) => 'R$ ' + Math.round(c / 100).toLocaleString('pt-BR'); // sem centavos, para resumos
 const brl = (c) => (c < 0 ? '−' : '') + 'R$ ' + (Math.abs(c) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtValor = (c) => (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const centavos = (s) => Number(String(s).replace(/\D/g, '') || 0);
 const ic = (n) => `<svg aria-hidden="true"><use href="icons/sprite.svg#i-${n}"/></svg>`;
 const selo = (c) => `<span class="selo" style="background:${c.cor}2e;color:${c.cor}">${ic(c.icone)}</span>`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
-const cat = (id) => exemplo.categorias.find((c) => c.id === id);
+const cat = (id) => dados.categorias.find((c) => c.id === id);
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const MES_CURTO = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const Mai = (s) => s[0].toUpperCase() + s.slice(1);
 
 // Datas como texto local AAAA-MM-DD, sem UTC.
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const deIso = (s) => { const [a, m, d] = s.split('-').map(Number); return new Date(a, m - 1, d); };
+const dataBr = (s) => s.split('-').reverse().join('/');
+const diasEntre = (a, b) => Math.round((deIso(b) - deIso(a)) / 864e5);
+const somaDias = (s, n) => { const d = deIso(s); return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
 
-// Ciclo do dia 4 ao dia 3, nomeado pelo mês em que começa. Aceita mês fora de 0–11 (o Date normaliza).
-function ciclo(a, m) {
-  const ini = new Date(a, m, DIA_INICIO);
+// Ciclo: do dia de início (padrão 4) até o dia anterior do mês seguinte, nomeado pelo mês em que começa.
+let diaInicio = 4;
+function ciclo(a, m) { // aceita mês fora de 0–11 (o Date normaliza)
+  const ini = new Date(a, m, diaInicio);
   a = ini.getFullYear(); m = ini.getMonth();
-  const fim = new Date(a, m + 1, DIA_INICIO - 1);
+  const fim = new Date(a, m + 1, diaInicio - 1);
   return {
-    ano: a, mes: m, inicio: iso(ini), fim: iso(fim),
-    nome: MESES[m][0].toUpperCase() + MESES[m].slice(1) + ' ' + a,
-    periodo: `${DIA_INICIO} ${MES_CURTO[m]} – ${fim.getDate()} ${MES_CURTO[fim.getMonth()]}`,
+    ano: a, mes: m, inicio: iso(ini), fim: iso(fim), nome: Mai(MESES[m]) + ' ' + a,
+    periodo: `${diaInicio} ${MES_CURTO[m]} – ${fim.getDate()} ${MES_CURTO[fim.getMonth()]}`,
   };
 }
-const cicloDe = (d) => ciclo(d.getFullYear(), d.getMonth() - (d.getDate() < DIA_INICIO ? 1 : 0));
+const cicloDe = (d) => ciclo(d.getFullYear(), d.getMonth() - (d.getDate() < diaInicio ? 1 : 0));
 const noCiclo = (c) => (l) => l.data >= c.inicio && l.data <= c.fim;
 console.assert(cicloDe(new Date(2026, 11, 3)).nome === 'Novembro 2026', 'dia 3 fica no ciclo anterior');
 console.assert(cicloDe(new Date(2026, 11, 4)).nome === 'Dezembro 2026', 'dia 4 abre o ciclo novo');
@@ -82,45 +63,53 @@ console.assert(ciclo(2026, 12).nome === 'Janeiro 2027' && ciclo(2026, -1).nome =
 
 // Parcelas: o valor digitado é o total; a diferença de centavos vai para a última.
 function somaData(dataIso, freq, k) {
+  if (freq === 'semanal') return somaDias(dataIso, 7 * k);
+  if (freq === 'quinzenal') return somaDias(dataIso, 15 * k);
   const d = deIso(dataIso);
-  if (freq === 'semanal') return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7 * k));
-  if (freq === 'quinzenal') return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 15 * k));
   const alvo = new Date(d.getFullYear(), d.getMonth() + (freq === 'anual' ? 12 * k : k), 1);
   const ultimoDia = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
   return iso(new Date(alvo.getFullYear(), alvo.getMonth(), Math.min(d.getDate(), ultimoDia))); // 31/jan → 28/fev
 }
 function gerarParcelas(total, n, freq, data) {
   const base = Math.floor(total / n);
-  return Array.from({ length: n }, (_, i) => ({ data: somaData(data, freq, i), valor: i === n - 1 ? total - base * (n - 1) : base, parcela: `${i + 1}/${n}` }));
+  return Array.from({ length: n }, (_, i) => ({ data: somaData(data, freq, i), valor: i === n - 1 ? total - base * (n - 1) : base, pi: i + 1, pn: n }));
 }
 console.assert(gerarParcelas(10000, 3, 'mensal', '2026-12-04').map((p) => p.valor).join() === '3333,3333,3334', 'R$ 100 em 3x');
 console.assert(somaData('2026-01-31', 'mensal', 1) === '2026-02-28', 'fim de mês');
 console.assert(somaData('2028-02-29', 'anual', 1) === '2029-02-28', 'ano bissexto');
 console.assert(somaData('2026-12-20', 'quinzenal', 1) === '2027-01-04', 'quinzenal vira o ano');
 
-const estado = { aba: 'mes', filtro: null, busca: '', ano: 2026, mesSel: 10, cab: {}, ciclo: cicloDe(new Date()) };
-const fmtValor = (c) => (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const centavos = (s) => Number(String(s).replace(/\D/g, '') || 0);
+const estado = { aba: 'mes', filtro: null, busca: '', ano: 0, mesSel: 0, cab: {}, ciclo: null };
 
-function gastoPorCat(c) {
+// Contas de um ciclo
+const gastoPorCat = (c) => {
   const g = {};
-  for (const l of exemplo.lancamentos.filter(noCiclo(c))) g[l.cat] = (g[l.cat] || 0) + l.valor;
+  for (const l of dados.lancamentos) if (l.data >= c.inicio && l.data <= c.fim) g[l.cat] = (g[l.cat] || 0) + l.valor;
   return g;
-}
+};
+const estimadoDo = (c) => dados.categorias.reduce((s, x) => s + limiteNoCiclo(x, c.inicio), 0);
+const nomeLanc = (l) => esc(l.obs || cat(l.cat).nome) + (l.grupo ? ` (${l.pi}/${l.pn})` : '');
 
 function barra(gasto, limite, cor, grossa) {
-  const p = limite ? Math.min(gasto / limite, 1) * 100 : 100;
+  const p = limite ? Math.min(gasto / limite, 1) * 100 : (gasto ? 100 : 0);
   return `<div class="barra${grossa ? ' grossa' : ''}" role="progressbar" aria-valuenow="${limite ? Math.round(gasto / limite * 100) : 0}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p}%;background:${cor}"></i>${grossa ? '' : '<b></b>'}</div>`;
 }
 
-// Telas
+// ---------------- Telas ----------------
 function telaMes() {
   const c = estado.ciclo;
+  titulo(c.nome, c.periodo, 'ciclo');
+  if (!dados.categorias.length) {
+    return `<div class="vazio-tela">
+      <h2>Comece pelas categorias</h2>
+      <p>Cada categoria é um pedaço do seu orçamento do mês, com um valor máximo. Os gastos que você lançar enchem a barra de cada uma.</p>
+      <button class="btn primario" data-editar-cat="">${ic('plus')}Criar primeira categoria</button>
+    </div>`;
+  }
   const g = gastoPorCat(c);
-  const estimado = exemplo.categorias.reduce((s, c) => s + c.limite, 0);
+  const estimado = estimadoDo(c);
   const gasto = Object.values(g).reduce((s, v) => s + v, 0);
   const saldo = estimado - gasto;
-  titulo(c.nome, c.periodo, 'ciclo');
   return `${voltarAoAtual()}
     <section class="saldo">
       <div class="rotulo">Saldo do mês</div>
@@ -129,13 +118,13 @@ function telaMes() {
       <div class="linha-valores"><span>Gasto ${brl(gasto)}</span><span>Estimado ${brl(estimado)}</span></div>
     </section>
     <div class="lista-cards">
-      ${exemplo.categorias.map((c) => {
-        const gc = g[c.id] || 0, resta = c.limite - gc;
-        return `<button class="card" data-abrir-cat="${c.id}">
-          <div class="card-topo">${selo(c)}<span class="nome">${esc(c.nome)}</span>
-            <span class="resta${resta < 0 ? ' neg' : ''}">${resta < 0 ? brl(resta) : 'resta ' + brl(resta)}</span></div>
-          ${barra(gc, c.limite, c.cor)}
-          <div class="linha-valores"><span>${brl(gc)} / ${brl(c.limite)}</span><span>${c.limite ? Math.round(gc / c.limite * 100) + '%' : 'sem limite'}</span></div>
+      ${dados.categorias.map((x) => {
+        const gc = g[x.id] || 0, lim = limiteNoCiclo(x, c.inicio), resta = lim - gc;
+        return `<button class="card" data-abrir-cat="${x.id}">
+          <div class="card-topo">${selo(x)}<span class="nome">${esc(x.nome)}</span>
+            <span class="resta${lim && resta < 0 ? ' neg' : ''}">${!lim ? '' : resta < 0 ? brl(resta) : 'resta ' + brl(resta)}</span></div>
+          ${barra(gc, lim, x.cor)}
+          <div class="linha-valores"><span>${brl(gc)} / ${brl(lim)}</span><span>${lim ? Math.round(gc / lim * 100) + '%' : 'sem limite'}</span></div>
         </button>`;
       }).join('')}
     </div>`;
@@ -147,126 +136,122 @@ function telaLancamentos() {
     <label class="busca">${ic('search')}<span class="sr">Buscar</span><input type="search" id="busca" placeholder="Buscar" value="${esc(estado.busca)}" autocomplete="off"></label>
     <div class="filtros" role="group" aria-label="Filtrar por categoria">
       <button class="chip" data-filtro="" aria-pressed="${!estado.filtro}">Todas</button>
-      ${exemplo.categorias.map((c) => `<button class="chip" data-filtro="${c.id}" aria-pressed="${estado.filtro === c.id}"><span class="ponto" style="background:${c.cor}"></span>${esc(c.nome)}</button>`).join('')}
+      ${dados.categorias.map((c) => `<button class="chip" data-filtro="${c.id}" aria-pressed="${estado.filtro === c.id}"><span class="ponto" style="background:${c.cor}"></span>${esc(c.nome)}</button>`).join('')}
     </div>
     <div id="itens">${listaLancamentos()}</div>`;
 }
 
 function listaLancamentos() {
-  const termo = estado.busca.toLowerCase();
-  const itens = exemplo.lancamentos.filter(noCiclo(estado.ciclo))
-    .filter((l) => (!estado.filtro || l.cat === estado.filtro) && (!termo || l.obs.toLowerCase().includes(termo)))
-    .sort((a, b) => b.data.localeCompare(a.data));
+  const termo = estado.busca.trim().toLowerCase();
+  const itens = dados.lancamentos.filter(noCiclo(estado.ciclo))
+    .filter((l) => (!estado.filtro || l.cat === estado.filtro)
+      && (!termo || l.obs.toLowerCase().includes(termo) || cat(l.cat).nome.toLowerCase().includes(termo)))
+    .sort((a, b) => b.data.localeCompare(a.data) || b.id - a.id);
   const porDia = {};
   for (const l of itens) (porDia[l.data] ||= []).push(l);
-  const nomeDia = (s) => { const [a, m, d] = s.split('-').map(Number); return new Date(a, m - 1, d).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }); };
-  return `
-    ${Object.entries(porDia).map(([dia, ls]) => `
+  const nomeDia = (s) => deIso(s).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const vazio = dados.lancamentos.some(noCiclo(estado.ciclo)) ? 'Nada encontrado' : 'Nenhum lançamento neste ciclo';
+  return Object.entries(porDia).map(([dia, ls]) => `
       <div class="dia">${nomeDia(dia)}</div>
       <div class="grupo">${ls.map((l) => { const c = cat(l.cat); return `
-        <div class="item">${selo(c)}
-          <span class="meio"><span class="obs">${esc(l.obs || c.nome)}${l.parcela ? ` (${l.parcela})` : ''}</span>
-            <span class="meta">${esc(c.nome)}${l.parcela ? ` · ${ic('layers')} parcelado` : ''}</span></span>
+        <button class="item" data-lanc="${l.id}">${selo(c)}
+          <span class="meio"><span class="obs">${nomeLanc(l)}</span>
+            ${l.obs || l.grupo ? `<span class="meta">${l.obs ? esc(c.nome) : ''}${l.obs && l.grupo ? ' · ' : ''}${l.grupo ? `${ic('layers')} parcelado` : ''}</span>` : ''}</span>
           <span class="valor">${brl(l.valor)}</span>
-        </div>`; }).join('')}</div>`).join('') || '<p class="nota">Nenhum lançamento neste ciclo</p>'}`;
+        </button>`; }).join('')}</div>`).join('') || `<p class="nota">${vazio}</p>`;
 }
 
 function telaCategorias() {
   titulo('Categorias');
+  const atual = cicloDe(new Date());
   return `
-    <div class="grupo">
-      ${exemplo.categorias.map((c) => `<button class="item cat-linha" data-editar-cat="${c.id}">${selo(c)}
+    ${dados.categorias.length ? `<div class="grupo">
+      ${dados.categorias.map((c) => `<button class="item cat-linha" data-editar-cat="${c.id}">${selo(c)}
         <span class="meio"><span class="obs">${esc(c.nome)}</span></span>
-        <span class="limite">${brl(c.limite)}</span>${ic('chevron-right')}
+        <span class="limite">${brl(limiteNoCiclo(c, atual.inicio))}</span>${ic('chevron-right')}
       </button>`).join('')}
     </div>
-    <p class="nota">Limites mensais. A soma é o estimado do mês: ${brl(exemplo.categorias.reduce((s, c) => s + c.limite, 0))}</p>
+    <p class="nota">Limite mensal de cada categoria. A soma é o estimado do mês: ${brl(estimadoDo(atual))}</p>`
+    : '<p class="nota">Crie as categorias do seu orçamento. Elas valem para todos os meses.</p>'}
     <div style="padding-top:16px"><button class="btn secundario" data-editar-cat="">${ic('plus')}Nova categoria</button></div>`;
-}
-
-function folhaAjustes() {
-  abrirFolha(`
-    <div class="folha-topo"><button class="icone-btn" data-fechar aria-label="Fechar">${ic('x')}</button><h2>Ajustes</h2><span style="width:44px"></span></div>
-    <div class="secao" style="padding-top:8px">Backup</div>
-    <div class="grupo">
-      <div class="ajuste inativo">${ic('upload')}Exportar backup<span class="direita">em breve</span></div>
-      <div class="ajuste inativo">${ic('download')}Importar backup<span class="direita">em breve</span></div>
-    </div>
-    <p class="nota">O backup chega junto com o salvamento permanente dos dados.</p>
-    <div class="secao">Ciclo</div>
-    <div class="grupo">
-      <div class="ajuste">${ic('calendar')}Dia de início do ciclo<span class="direita">dia ${DIA_INICIO}</span></div>
-    </div>
-    <div class="secao">Sobre</div>
-    <div class="grupo"><div class="ajuste">GoodCoin<span class="direita">v0.8 · prévia</span></div></div>`);
 }
 
 function telaAno() {
   const ano = estado.ano;
-  const totais = exemploAno[ano] || Array(12).fill(null);
-  const estimado = exemplo.categorias.reduce((s, c) => s + c.limite, 0);
   const atual = cicloDe(new Date());
-  const iAtual = ano === atual.ano ? atual.mes : -1;
+  const ciclos = MESES.map((_, m) => ciclo(ano, m));
+  // Total por ciclo: ciclos futuros ficam de fora; ciclo passado sem nenhum lançamento fica sem ponto.
+  const totais = ciclos.map((c) => {
+    if (c.inicio > atual.inicio) return null;
+    const ls = dados.lancamentos.filter(noCiclo(c));
+    return ls.length || c.inicio === atual.inicio ? ls.reduce((s, l) => s + l.valor, 0) : null;
+  });
+  const estimados = ciclos.map(estimadoDo);
+  const iAtual = ciclos.findIndex((c) => c.inicio === atual.inicio);
   const fechados = totais.filter((v, i) => v != null && i !== iAtual);
   const media = fechados.length ? Math.round(fechados.reduce((a, b) => a + b, 0) / fechados.length) : 0;
   const iMaior = totais.reduce((m, v, i) => (v != null && i !== iAtual && (m < 0 || v > totais[m]) ? i : m), -1);
   const totalAno = totais.reduce((a, v) => a + (v || 0), 0);
 
-  // Gráfico: escala do 0 até o maior valor (ou o estimado), arredondada para cima em R$ 1.000
+  // Gráfico: escala do 0 até o maior valor, arredondada para cima em R$ 1.000
   const W = 300, H = 170, x0 = 36;
-  const teto = Math.ceil(Math.max(estimado, ...totais.filter((v) => v != null)) / 100000) * 100000 || 100000;
+  const teto = Math.ceil(Math.max(...estimados, ...totais.filter((v) => v != null), 1) / 100000) * 100000;
   const X = (i) => x0 + (i + 0.5) * (W - x0) / 12;
   const Y = (v) => H - (v / teto) * H;
-  const grade = [0, teto / 2, teto].map((v) => `<line x1="${x0}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--linha)" stroke-width="1"/><text x="${x0 - 6}" y="${Y(v) + 3}" text-anchor="end">${v / 100000}k</text>`).join('');
+  const passo = (W - x0) / 12;
+  const rotY = (v) => (v / 100000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + 'k';
+  const grade = [0, teto / 2, teto].map((v) => `<line x1="${x0}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--linha)" stroke-width="1"/><text x="${x0 - 6}" y="${Y(v) + 3}" text-anchor="end">${rotY(v)}</text>`).join('');
+  // Estimado em degraus: muda quando você muda algum limite
+  const est = estimados.map((v, i) => `${i ? 'L' : 'M'}${(x0 + i * passo).toFixed(1)} ${Y(v).toFixed(1)} L${(x0 + (i + 1) * passo).toFixed(1)} ${Y(v).toFixed(1)}`).join(' ');
   const pts = totais.map((v, i) => (v == null ? null : [X(i), Y(v)])).filter(Boolean);
   const linha = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
-  const area = pts.length ? `${linha} L${pts.at(-1)[0].toFixed(1)} ${H} L${pts[0][0].toFixed(1)} ${H} Z` : '';
+  const area = pts.length > 1 ? `${linha} L${pts.at(-1)[0].toFixed(1)} ${H} L${pts[0][0].toFixed(1)} ${H} Z` : '';
+  const sel = estado.mesSel;
   const pontos = totais.map((v, i) => {
     if (v == null) return '';
-    const cor = v > estimado ? 'var(--neg)' : 'var(--musgo)';
-    const sel = i === estado.mesSel;
+    const cor = v > estimados[i] ? 'var(--neg)' : 'var(--musgo)';
     return i === iAtual
-      ? `<circle cx="${X(i)}" cy="${Y(v)}" r="${sel ? 5 : 4}" fill="var(--card)" stroke="${cor}" stroke-width="2"/>`
-      : `<circle cx="${X(i)}" cy="${Y(v)}" r="${sel ? 5 : 3.5}" fill="${cor}" stroke="var(--card)" stroke-width="${sel ? 2 : 0}"/>`;
+      ? `<circle cx="${X(i)}" cy="${Y(v)}" r="${i === sel ? 5 : 4}" fill="var(--card)" stroke="${cor}" stroke-width="2"/>`
+      : `<circle cx="${X(i)}" cy="${Y(v)}" r="${i === sel ? 5 : 3.5}" fill="${cor}" stroke="var(--card)" stroke-width="${i === sel ? 2 : 0}"/>`;
   }).join('');
-  const marcador = totais[estado.mesSel] != null ? `<line x1="${X(estado.mesSel)}" x2="${X(estado.mesSel)}" y1="0" y2="${H}" stroke="var(--sec)" stroke-opacity=".35" stroke-width="1"/>` : '';
-  const rotulos = MESES.map((m, i) => `<text x="${X(i)}" y="${H + 16}" text-anchor="middle" style="fill:${i === estado.mesSel ? 'var(--txt)' : 'var(--mut)'}">${m[0].toUpperCase()}</text>`).join('');
+  const marcador = `<line x1="${X(sel)}" x2="${X(sel)}" y1="0" y2="${H}" stroke="var(--sec)" stroke-opacity=".35" stroke-width="1"/>`;
+  const rotulos = MESES.map((m, i) => `<text x="${X(i)}" y="${H + 16}" text-anchor="middle" style="fill:${i === sel ? 'var(--txt)' : 'var(--mut)'}">${m[0].toUpperCase()}</text>`).join('');
 
   // Detalhe do mês tocado
-  const vSel = totais[estado.mesSel];
-  const nomeSel = MESES[estado.mesSel][0].toUpperCase() + MESES[estado.mesSel].slice(1) + ' ' + ano;
-  let detalhe = `<p class="nota">Sem lançamentos em ${nomeSel.toLowerCase()}</p>`;
-  if (vSel != null) {
-    const p = pesos(estado.mesSel);
-    const soma = Object.values(p).reduce((a, b) => a + b, 0);
-    const porCat = exemplo.categorias.map((c) => ({ c, v: Math.round(vSel * p[c.id] / soma) })).sort((a, b) => b.v - a.v);
-    const dif = vSel - estimado;
+  const cSel = ciclos[sel], vSel = totais[sel];
+  let detalhe;
+  if (vSel == null) {
+    detalhe = `<p class="nota">${cSel.inicio > atual.inicio ? `${cSel.nome} ainda não começou` : `Sem lançamentos em ${cSel.nome}`}</p>`;
+  } else {
+    const g = gastoPorCat(cSel);
+    const porCat = Object.entries(g).map(([id, v]) => ({ c: cat(Number(id)), v })).sort((a, b) => b.v - a.v);
+    const dif = vSel - estimados[sel];
     detalhe = `
-      <div class="detalhe-topo"><h2>${nomeSel}${estado.mesSel === iAtual ? ' <span style="font-size:13px;font-weight:400;color:var(--mut)">· em andamento</span>' : ''}</h2>
-        <span class="dif${dif > 0 ? ' neg' : ''}">${brl(vSel)} · ${brl(Math.abs(dif))} ${dif > 0 ? 'acima' : 'abaixo'} do estimado</span></div>
-      <div class="grupo">${porCat.map(({ c, v }) => `
+      <div class="detalhe-topo"><h2>${cSel.nome}${sel === iAtual ? ' <span style="font-size:13px;font-weight:400;color:var(--mut)">· em andamento</span>' : ''}</h2>
+        <span class="dif${dif > 0 ? ' neg' : ''}">${brl(vSel)} · ${dif === 0 ? 'igual ao estimado' : `${brl(Math.abs(dif))} ${dif > 0 ? 'acima' : 'abaixo'} do estimado`}</span></div>
+      ${porCat.length ? `<div class="grupo">${porCat.map(({ c, v }) => `
         <div class="rank">${selo(c)}<span class="meio">${esc(c.nome)}${barra(v, porCat[0].v, c.cor, true)}</span>
-          <span class="v">${brl(v)}<small>${Math.round(v / vSel * 100)}%</small></span></div>`).join('')}</div>`;
+          <span class="v">${brl(v)}<small>${Math.round(v / vSel * 100)}%</small></span></div>`).join('')}</div>` : '<p class="nota">Nenhum gasto ainda neste ciclo</p>'}`;
   }
 
   titulo(String(ano), 'Gasto por mês', 'ano');
   return `
     <div class="resumo">
-      <div><span class="rotulo">Média mensal</span><div class="num">${reais(media)}</div></div>
-      <div><span class="rotulo">Maior mês</span><div class="num">${iMaior < 0 ? '—' : MESES[iMaior][0].toUpperCase() + MESES[iMaior].slice(1, 3)}<small>${iMaior < 0 ? '' : reais(totais[iMaior])}</small></div></div>
+      <div><span class="rotulo">Média mensal</span><div class="num">${fechados.length ? reais(media) : '—'}</div></div>
+      <div><span class="rotulo">Maior mês</span><div class="num">${iMaior < 0 ? '—' : Mai(MESES[iMaior]).slice(0, 3)}<small>${iMaior < 0 ? '' : reais(totais[iMaior])}</small></div></div>
       <div><span class="rotulo">Total no ano</span><div class="num">${reais(totalAno)}</div></div>
     </div>
     <div class="grafico">
       <svg viewBox="0 -4 ${W} ${H + 24}" role="img" aria-label="Gasto por mês em ${ano}">
         ${grade}
-        <path d="${area}" fill="var(--musgo)" fill-opacity=".08" stroke="none"/>
-        <line x1="${x0}" x2="${W}" y1="${Y(estimado)}" y2="${Y(estimado)}" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="4 4"/>
+        ${area ? `<path d="${area}" fill="var(--musgo)" fill-opacity=".08" stroke="none"/>` : ''}
+        <path d="${est}" fill="none" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="4 4"/>
         ${marcador}
-        <path d="${linha}" fill="none" stroke="var(--musgo)" stroke-width="2"/>
+        ${linha ? `<path d="${linha}" fill="none" stroke="var(--musgo)" stroke-width="2"/>` : ''}
         ${pontos}${rotulos}
       </svg>
-      <div class="alvos">${MESES.map((m, i) => `<button data-mes="${i}" aria-pressed="${i === estado.mesSel}" aria-label="${m}: ${totais[i] == null ? 'sem dados' : brl(totais[i])}"></button>`).join('')}</div>
-      <div class="legenda"><span><i></i>Gasto</span><span><i class="tracejado"></i>Estimado ${reais(estimado)}</span><span><i class="ponto"></i>Acima</span></div>
+      <div class="alvos">${MESES.map((m, i) => `<button data-mes="${i}" aria-pressed="${i === sel}" aria-label="${m}: ${totais[i] == null ? 'sem dados' : brl(totais[i])}"></button>`).join('')}</div>
+      <div class="legenda"><span><i></i>Gasto</span><span><i class="tracejado"></i>Estimado</span><span><i class="ponto"></i>Acima</span></div>
     </div>
     <div class="detalhe">${detalhe}</div>`;
 }
@@ -291,22 +276,72 @@ function render() {
   document.querySelector('.abas [aria-current]')?.setAttribute('aria-current', 'page');
 }
 
-// Folhas (a principal e a lista que abre por cima dela)
+// ---------------- Avisos (alertas, erros) ----------------
+const aviso = document.getElementById('aviso');
+let avisoTimer;
+function avisar(html, tipo = '') {
+  aviso.innerHTML = html;
+  aviso.className = 'aviso visivel ' + tipo;
+  clearTimeout(avisoTimer);
+  avisoTimer = setTimeout(() => aviso.classList.remove('visivel'), tipo === 'erro' ? 7000 : 5000);
+}
+aviso.addEventListener('click', () => aviso.classList.remove('visivel'));
+
+// Toda gravação passa por aqui: se o iPhone recusar, nada some da tela e você fica sabendo.
+async function seguro(acao) {
+  try { await acao(); return true; } catch (e) {
+    console.error(e);
+    avisar(`${ic('circle-alert')}<span>Não foi possível salvar. ${esc(e.message || '')}</span>`, 'erro');
+    return false;
+  }
+}
+
+// 80% e 100%: um aviso por categoria por ciclo, no momento em que você salva.
+async function conferirAlertas(lancs) {
+  const atual = cicloDe(new Date());
+  const pares = new Map();
+  for (const l of lancs) {
+    const c = cicloDe(deIso(l.data));
+    if (c.inicio <= atual.inicio) pares.set(`${c.inicio}|${l.cat}`, c); // parcelas futuras avisam quando o ciclo delas chegar e você lançar algo
+  }
+  const marcados = { ...(dados.meta.alertas || {}) };
+  const linhas = [];
+  for (const [chave, c] of pares) {
+    const id = Number(chave.split('|')[1]), x = cat(id);
+    const lim = limiteNoCiclo(x, c.inicio);
+    if (!lim) continue;
+    const gasto = gastoPorCat(c)[id] || 0, ja = marcados[chave] || 0;
+    if (gasto > lim && ja < 100) {
+      marcados[chave] = 100;
+      linhas.push(`<b>${esc(x.nome)}</b> estourou o limite${c.inicio !== atual.inicio ? ` de ${c.nome}` : ''}: ${brl(lim - gasto)}`);
+    } else if (gasto >= lim * 0.8 && ja < 80) {
+      marcados[chave] = 80;
+      linhas.push(`<b>${esc(x.nome)}</b> passou de 80% do limite${c.inicio !== atual.inicio ? ` de ${c.nome}` : ''}: resta ${brl(lim - gasto)}`);
+    }
+  }
+  if (!linhas.length) return;
+  await seguro(() => gravarMeta('alertas', marcados));
+  avisar(`${ic('circle-alert')}<span>${linhas.join('<br>')}</span>`, linhas.some((t) => t.includes('estourou')) ? 'estouro' : 'atencao');
+}
+
+// ---------------- Folhas ----------------
 function abrirFolha(html, d = folha) {
   d.innerHTML = `<div class="alca"></div>${html}`;
   d.classList.remove('saindo');
   d.style.transform = '';
-  d.showModal();
+  if (!d.open) d.showModal();
+  d.querySelector('h2')?.focus(); // foco no título: o leitor de tela anuncia a folha e nenhum botão aparece marcado
 }
 
 function fecharFolha(d = folha) {
   if (!d.open || d.classList.contains('saindo')) return;
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return d.close();
+  if (calmo()) return d.close();
   d.classList.add('saindo');
   d.addEventListener('animationend', () => { d.classList.remove('saindo'); d.style.transform = ''; d.close(); }, { once: true });
 }
 
 const foraDaFolha = (e, d) => e.target === d && e.clientY < d.getBoundingClientRect().top; // toque no fundo escuro
+const topoFolha = (t) => `<div class="folha-topo"><button class="icone-btn" data-fechar aria-label="Fechar">${ic('x')}</button><h2 tabindex="-1">${t}</h2><span style="width:44px"></span></div>`;
 
 // Arrastar a folha para baixo pela alça ou pelo topo fecha, como nas folhas do iOS.
 for (const d of [folha, lista]) {
@@ -335,35 +370,56 @@ for (const d of [folha, lista]) {
   d.addEventListener('cancel', (e) => { e.preventDefault(); fecharFolha(d); });
 }
 
+// ---------------- Novo gasto / editar gasto ----------------
+const opc = (n, v, sel) => `<option value="${v}"${v === sel ? ' selected' : ''}>${n}</option>`;
+const linhaCat = (c) => (c ? `${selo(c)}${esc(c.nome)}` : '<span class="vazio">Escolher</span>');
+
 function folhaNovoGasto() {
-  const opc = (n, v, sel) => `<option value="${v}"${v === sel ? ' selected' : ''}>${n}</option>`;
   abrirFolha(`
-    <div class="folha-topo"><button class="icone-btn" data-fechar aria-label="Fechar">${ic('x')}</button><h2>Novo gasto</h2><span style="width:44px"></span></div>
+    ${topoFolha('Novo gasto')}
     <div class="segmentado" role="group" aria-label="Tipo">
       <button aria-pressed="true" data-tipo="vista">À vista</button><button aria-pressed="false" data-tipo="parcelado">Parcelado</button>
     </div>
     <div class="campo-valor"><span>R$</span><input id="f-valor" data-dinheiro inputmode="numeric" value="0,00" aria-label="Valor" autocomplete="off"></div>
     <p class="dica" id="f-dica-valor" hidden>Valor total da compra</p>
-    <button class="campo campo-btn" data-escolher-cat><span class="rot">Categoria</span><span class="escolhida" id="f-cat"><span class="vazio">Escolher</span></span>${ic('chevron-right')}</button>
+    <button class="campo campo-btn" data-escolher-cat><span class="rot">Categoria</span><span class="escolhida" id="f-cat">${linhaCat()}</span>${ic('chevron-right')}</button>
     <div class="campo"><label for="f-data" id="f-rot-data">Data</label><input id="f-data" type="date" value="${iso(new Date())}"></div>
     <div id="f-parcelado" hidden>
       <div class="campo seletor"><label for="f-n">Parcelas</label><span class="mostra"></span>${ic('chevrons-up-down')}<select id="f-n">${Array.from({ length: 47 }, (_, i) => opc(`${i + 2}×`, String(i + 2), '2')).join('')}</select></div>
       <div class="campo seletor"><label for="f-freq">Frequência</label><span class="mostra"></span>${ic('chevrons-up-down')}<select id="f-freq">${opc('Semanal', 'semanal')}${opc('Quinzenal (15 dias)', 'quinzenal')}${opc('Mensal', 'mensal', 'mensal')}${opc('Anual', 'anual')}</select></div>
     </div>
-    <div class="campo"><label for="f-obs">Observação</label><input id="f-obs" placeholder="Opcional" autocomplete="off"></div>
+    <div class="campo"><label for="f-obs">Observação</label><input id="f-obs" placeholder="Opcional" autocomplete="off" maxlength="80"></div>
     <p class="dica" id="f-resumo"></p>
     <p class="erro" id="f-erro" role="alert"></p>
     <button class="btn primario" data-salvar-gasto>Salvar gasto</button>`);
+  folha.dataset.modo = 'novo';
   folha.dataset.tipo = 'vista';
   delete folha.dataset.cat;
   atualizarFormGasto();
   folha.querySelector('#f-valor').focus(); // já abre o teclado numérico
 }
 
+function folhaEditarGasto(id) {
+  const l = dados.lancamentos.find((x) => x.id === id);
+  if (!l) return;
+  abrirFolha(`
+    ${topoFolha(l.grupo ? `Parcela ${l.pi} de ${l.pn}` : 'Editar gasto')}
+    <div class="campo-valor"><span>R$</span><input id="f-valor" data-dinheiro inputmode="numeric" value="${fmtValor(l.valor)}" aria-label="Valor" autocomplete="off"></div>
+    ${l.grupo ? '<p class="dica">Valor desta parcela</p>' : ''}
+    <button class="campo campo-btn" data-escolher-cat><span class="rot">Categoria</span><span class="escolhida" id="f-cat">${linhaCat(cat(l.cat))}</span>${ic('chevron-right')}</button>
+    <div class="campo"><label for="f-data">Data</label><input id="f-data" type="date" value="${l.data}"></div>
+    <div class="campo"><label for="f-obs">Observação</label><input id="f-obs" placeholder="Opcional" autocomplete="off" maxlength="80" value="${esc(l.obs)}"></div>
+    <p class="erro" id="f-erro" role="alert"></p>
+    <button class="btn primario" data-salvar-edicao="${l.id}">Salvar alterações</button>
+    <button class="btn perigo" data-apagar-lanc="${l.id}" style="margin-top:8px">Apagar ${l.grupo ? 'parcela' : 'gasto'}</button>`);
+  folha.dataset.modo = 'editar';
+  folha.dataset.cat = l.cat;
+}
+
 // Mostra os campos de cada tipo e o resumo do que vai ser lançado.
 function atualizarFormGasto() {
   const $ = (id) => folha.querySelector('#' + id);
-  if (!$('f-valor')) return;
+  if (folha.dataset.modo !== 'novo' || !$('f-valor')) return;
   const tipo = folha.dataset.tipo, valor = centavos($('f-valor').value), data = $('f-data').value;
   $('f-parcelado').hidden = tipo !== 'parcelado';
   folha.querySelectorAll('.seletor').forEach((d) => { d.querySelector('.mostra').textContent = d.querySelector('select').selectedOptions[0].text; });
@@ -371,46 +427,126 @@ function atualizarFormGasto() {
   $('f-rot-data').textContent = tipo === 'parcelado' ? '1ª parcela' : 'Data';
   let resumo = '';
   if (tipo === 'parcelado' && valor && data) {
-    const ps = gerarParcelas(valor, Number($('f-n').value), $('f-freq').value, data);
-    const ult = ps.at(-1), [, m, d] = ult.data.split('-');
-    resumo = `${ps.length}× de ${brl(ps[0].valor)}${ult.valor !== ps[0].valor ? ` · última ${brl(ult.valor)}` : ''} · termina em ${d}/${m}/${ult.data.slice(0, 4)}`;
+    const n = Number($('f-n').value);
+    if (valor < n) resumo = `O valor é pequeno demais para ${n} parcelas`;
+    else {
+      const ps = gerarParcelas(valor, n, $('f-freq').value, data);
+      const ult = ps.at(-1);
+      resumo = `${n}× de ${brl(ps[0].valor)}${ult.valor !== ps[0].valor ? ` · última ${brl(ult.valor)}` : ''} · termina em ${dataBr(ult.data)}`;
+    }
   }
   $('f-resumo').textContent = resumo;
   $('f-resumo').hidden = !resumo;
 }
 
-function salvarGasto() {
+function lerForm() {
   const $ = (id) => folha.querySelector('#' + id);
-  const valor = centavos($('f-valor').value), data = $('f-data').value, catId = Number(folha.dataset.cat);
-  const obs = $('f-obs').value.trim(), tipo = folha.dataset.tipo;
-  const erro = !valor ? 'Digite o valor' : !catId ? 'Escolha a categoria' : !data ? 'Escolha a data' : '';
+  const r = { valor: centavos($('f-valor').value), data: $('f-data').value, cat: Number(folha.dataset.cat) || 0, obs: $('f-obs').value.trim() };
+  const erro = !r.valor ? 'Digite o valor' : !cat(r.cat) ? 'Escolha a categoria' : !/^\d{4}-\d{2}-\d{2}$/.test(r.data) ? 'Escolha a data' : '';
   $('f-erro').textContent = erro;
-  if (erro) return;
-  if (tipo === 'parcelado') {
-    for (const p of gerarParcelas(valor, Number($('f-n').value), $('f-freq').value, data)) exemplo.lancamentos.push({ ...p, cat: catId, obs });
+  return erro ? null : r;
+}
+
+async function salvarGasto() {
+  const f = lerForm();
+  if (!f) return;
+  let novos;
+  if (folha.dataset.tipo === 'parcelado') {
+    const n = Number(folha.querySelector('#f-n').value);
+    if (f.valor < n) { folha.querySelector('#f-erro').textContent = `O valor é pequeno demais para ${n} parcelas`; return; }
+    const grupo = `p${Date.now()}`;
+    novos = gerarParcelas(f.valor, n, folha.querySelector('#f-freq').value, f.data).map((p) => ({ ...p, cat: f.cat, obs: f.obs, grupo }));
   } else {
-    exemplo.lancamentos.push({ data, valor, cat: catId, obs });
+    novos = [{ data: f.data, valor: f.valor, cat: f.cat, obs: f.obs }];
   }
+  const botao = folha.querySelector('[data-salvar-gasto]');
+  botao.disabled = true; // evita salvar duas vezes com toque duplo
+  if (!(await seguro(() => adicionarLancamentos(novos)))) { botao.disabled = false; return; }
   fecharFolha();
-  mudarCiclo(cicloDe(deIso(data))); // mostra o ciclo onde o gasto entrou
+  mudarCiclo(cicloDe(deIso(f.data))); // mostra o ciclo onde o gasto entrou
+  conferirAlertas(novos);
+}
+
+// Parcelas: perguntar o alcance da mudança.
+const parcelasDo = (l) => dados.lancamentos.filter((x) => x.grupo === l.grupo).sort((a, b) => a.pi - b.pi);
+function escolherAlcance(l, acao) {
+  const n = parcelasDo(l).length, proximas = parcelasDo(l).filter((x) => x.pi >= l.pi).length;
+  const verbo = acao === 'apagar' ? 'Apagar' : 'Aplicar em';
+  abrirFolha(`
+    ${topoFolha(acao === 'apagar' ? 'Apagar parcela' : 'Alterar parcela')}
+    <p class="dica" style="padding:4px 0 12px">${esc(l.obs || cat(l.cat).nome)} tem ${n} parcela${n > 1 ? 's' : ''}</p>
+    <div class="grupo">
+      <button class="item" data-alcance="esta">${verbo} só esta parcela</button>
+      ${proximas > 1 && proximas < n ? `<button class="item" data-alcance="proximas">${verbo} esta e as próximas (${proximas})</button>` : ''}
+      ${n > 1 ? `<button class="item" data-alcance="todas">${verbo} todas as ${n} parcelas</button>` : ''}
+    </div>
+    <button class="btn secundario" data-fechar style="margin-top:12px">Cancelar</button>`, lista);
+  lista.dataset.acao = acao;
+  lista.dataset.lanc = l.id;
+}
+const alcance = (l, a) => (a === 'esta' ? [l] : parcelasDo(l).filter((x) => a === 'todas' || x.pi >= l.pi));
+
+async function salvarEdicao(id, quais = 'esta') {
+  const l = dados.lancamentos.find((x) => x.id === id);
+  const f = lerForm();
+  if (!l || !f) return;
+  if (l.grupo && !lista.open && quais === 'esta' && parcelasDo(l).length > 1) return escolherAlcance(l, 'editar');
+  const delta = diasEntre(l.data, f.data);
+  const mudados = alcance(l, quais).map((x) => ({
+    ...x, cat: f.cat, obs: f.obs,
+    valor: f.valor !== l.valor ? f.valor : x.valor,          // valor novo vale para cada parcela escolhida
+    data: delta ? somaDias(x.data, delta) : x.data,           // mudar a data move as parcelas escolhidas juntas
+  }));
+  if (!(await seguro(() => atualizarLancamentos(mudados)))) return;
+  fecharFolha(lista);
+  fecharFolha();
+  render();
+  conferirAlertas(mudados);
+}
+
+async function apagarLanc(id, quais) {
+  const l = dados.lancamentos.find((x) => x.id === id);
+  if (!l) return;
+  if (!quais) {
+    if (l.grupo && parcelasDo(l).length > 1) return escolherAlcance(l, 'apagar');
+    abrirFolha(`${topoFolha('Apagar gasto')}
+      <p class="dica" style="padding:12px 0 20px">${nomeLanc(l)} · ${brl(l.valor)} · ${dataBr(l.data)}</p>
+      <button class="btn perigo-cheio" data-confirmar-lanc="${l.id}">Apagar gasto</button>
+      <button class="btn secundario" data-fechar style="margin-top:8px">Cancelar</button>`, lista);
+    return;
+  }
+  if (!(await seguro(() => apagarLancamentos(alcance(l, quais).map((x) => x.id))))) return;
+  fecharFolha(lista);
+  fecharFolha();
+  render();
 }
 
 function listaCategorias() {
   const atual = Number(folha.dataset.cat);
+  if (!dados.categorias.length) {
+    abrirFolha(`${topoFolha('Categoria')}
+      <p class="dica" style="padding:12px 0 20px">Você ainda não tem categorias. Crie as do seu orçamento na aba Categorias.</p>
+      <button class="btn primario" data-ir-categorias>Criar categoria</button>`, lista);
+    return;
+  }
   abrirFolha(`
-    <div class="folha-topo"><button class="icone-btn" data-fechar aria-label="Fechar">${ic('x')}</button><h2>Categoria</h2><span style="width:44px"></span></div>
-    <div class="grupo">${exemplo.categorias.map((c) => `
+    ${topoFolha('Categoria')}
+    <div class="grupo">${dados.categorias.map((c) => `
       <button class="item" data-cat-id="${c.id}" aria-pressed="${c.id === atual}">${selo(c)}<span class="meio"><span class="obs">${esc(c.nome)}</span></span>${c.id === atual ? `<span class="marca">${ic('check')}</span>` : ''}</button>`).join('')}
     </div>`, lista);
 }
 
+// ---------------- Categorias ----------------
 function folhaCategoria(id) {
-  const c = cat(id) || { nome: '', cor: PALETA[0][1], icone: 'tag', limite: 0 };
+  const atual = cicloDe(new Date());
+  const c = cat(id) || { nome: '', cor: PALETA[0][1], icone: 'tag', limites: [{ desde: '0000-00-00', valor: 0 }] };
+  const lim = limiteNoCiclo(c, atual.inicio);
   abrirFolha(`
-    <div class="folha-topo"><button class="icone-btn" data-fechar aria-label="Fechar">${ic('x')}</button><h2>${id ? 'Editar categoria' : 'Nova categoria'}</h2><span style="width:44px"></span></div>
+    ${topoFolha(id ? 'Editar categoria' : 'Nova categoria')}
     <div style="display:flex;justify-content:center;padding:12px 0" id="previa"><span class="selo grande" style="background:${c.cor}2e;color:${c.cor}">${ic(c.icone)}</span></div>
-    <div class="campo"><label for="c-nome">Nome</label><input id="c-nome" value="${esc(c.nome)}" placeholder="Mercado"></div>
-    <div class="campo"><label for="c-lim">Limite</label><span class="prefixo">R$</span><input id="c-lim" data-dinheiro inputmode="numeric" value="${fmtValor(c.limite)}" autocomplete="off"></div>
+    <div class="campo"><label for="c-nome">Nome</label><input id="c-nome" value="${esc(c.nome)}" placeholder="Mercado" autocomplete="off" maxlength="40"></div>
+    <div class="campo"><label for="c-lim">Limite</label><span class="prefixo">R$</span><input id="c-lim" data-dinheiro inputmode="numeric" value="${fmtValor(lim)}" autocomplete="off"></div>
+    <p class="dica" style="text-align:left;padding-top:6px">${id ? `Mudar o limite vale a partir de ${atual.nome}. Os meses anteriores continuam com o limite da época.` : 'Valor máximo que você quer gastar nesta categoria por mês'}</p>
     <div class="subtitulo">Cor</div>
     <div class="grade-cores" role="group" aria-label="Cor">${PALETA.map(([n, h]) => `<button aria-label="${n}" aria-pressed="${h === c.cor}" data-cor="${h}" style="background:${h}"></button>`).join('')}</div>
     <div class="subtitulo">Ícone</div>
@@ -418,29 +554,32 @@ function folhaCategoria(id) {
     <p class="erro" id="c-erro" role="alert"></p>
     <button class="btn primario" data-salvar-cat="${id || ''}">Salvar categoria</button>
     ${id ? `<button class="btn perigo" data-apagar-cat="${id}" style="margin-top:8px">Apagar categoria</button>` : ''}`);
+  folha.dataset.modo = 'categoria';
   folha.dataset.cor = c.cor;
   folha.dataset.icone = c.icone;
+  if (!id) folha.querySelector('#c-nome').focus();
 }
 
-function salvarCategoria(id) {
+async function salvarCategoria(id) {
   const nome = folha.querySelector('#c-nome').value.trim();
   const limite = centavos(folha.querySelector('#c-lim').value);
-  const repetido = exemplo.categorias.some((c) => c.id !== id && c.nome.toLowerCase() === nome.toLowerCase());
+  const repetido = dados.categorias.some((c) => c.id !== id && c.nome.toLowerCase() === nome.toLowerCase());
   const erro = !nome ? 'Digite o nome' : repetido ? 'Já existe uma categoria com esse nome' : '';
   folha.querySelector('#c-erro').textContent = erro;
   if (erro) return;
-  const dados = { nome, limite, cor: folha.dataset.cor, icone: folha.dataset.icone };
-  if (id) Object.assign(cat(id), dados);
-  else exemplo.categorias.push({ id: Math.max(0, ...exemplo.categorias.map((c) => c.id)) + 1, ...dados });
+  const d = { nome, limite, cor: folha.dataset.cor, icone: folha.dataset.icone };
+  const ok = await seguro(() => (id ? editarCategoria(id, d, cicloDe(new Date()).inicio) : criarCategoria(d)));
+  if (!ok) return;
   fecharFolha();
   render();
+  crescerBarras();
 }
 
 // Apagar nunca some com lançamentos: se a categoria tem algum, você escolhe para onde eles vão.
-function apagarCategoria(id) {
-  const c = cat(id), n = exemplo.lancamentos.filter((l) => l.cat === id).length;
-  const outras = exemplo.categorias.filter((x) => x.id !== id);
-  const topo = `<div class="folha-topo"><button class="icone-btn" data-fechar aria-label="Cancelar">${ic('x')}</button><h2>Apagar ${esc(c.nome)}</h2><span style="width:44px"></span></div>`;
+function pedirApagarCategoria(id) {
+  const c = cat(id), n = dados.lancamentos.filter((l) => l.cat === id).length;
+  const outras = dados.categorias.filter((x) => x.id !== id);
+  const topo = topoFolha(`Apagar ${esc(c.nome)}`);
   if (!n) {
     abrirFolha(`${topo}<p class="dica" style="padding:12px 0 20px">Essa categoria não tem lançamentos</p>
       <button class="btn perigo-cheio" data-confirmar-apagar="${id}">Apagar categoria</button>
@@ -455,24 +594,125 @@ function apagarCategoria(id) {
   }
 }
 
-function concluirApagar(id, destino) {
-  if (destino) exemplo.lancamentos.forEach((l) => { if (l.cat === id) l.cat = destino; });
-  exemplo.categorias = exemplo.categorias.filter((c) => c.id !== id);
+async function concluirApagarCategoria(id, destino) {
+  if (!(await seguro(() => apagarCategoria(id, destino)))) return;
   if (estado.filtro === id) estado.filtro = null;
   fecharFolha(lista);
   fecharFolha();
   render();
 }
 
-// Eventos
-document.querySelector('.abas').addEventListener('click', (e) => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  if (b.dataset.aba === estado.aba) return window.scrollTo({ top: 0, behavior: 'smooth' });
-  irPara(b.dataset.aba);
+// ---------------- Ajustes e backup ----------------
+const quando = (isoHora) => (isoHora ? new Date(isoHora).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' }) : 'nunca');
+
+function folhaAjustes() {
+  abrirFolha(`
+    ${topoFolha('Ajustes')}
+    <div class="secao" style="padding-top:8px">Backup</div>
+    <div class="grupo">
+      <button class="ajuste" data-exportar>${ic('upload')}Exportar backup<span class="direita">último: ${quando(dados.meta.ultimoBackup)}</span></button>
+      <button class="ajuste" data-importar>${ic('download')}Importar backup</button>
+    </div>
+    <p class="nota">Os dados ficam só neste iPhone. Salve o arquivo de backup no iCloud Drive (menu Compartilhar → Salvar em Arquivos) para não perder nada se trocar ou perder o celular.</p>
+    <div class="secao">Ciclo</div>
+    <div class="grupo">
+      <div class="ajuste seletor">${ic('calendar')}<label for="a-dia">Dia de início do ciclo</label><span class="mostra direita">dia ${diaInicio}</span><select id="a-dia">${Array.from({ length: 28 }, (_, i) => opc(`dia ${i + 1}`, String(i + 1), String(diaInicio))).join('')}</select></div>
+    </div>
+    <p class="nota">O ciclo vai do dia ${diaInicio} até o dia ${diaInicio === 1 ? 'último do mesmo mês' : `${diaInicio - 1} do mês seguinte`}.</p>
+    <div class="secao">Sobre</div>
+    <div class="grupo"><div class="ajuste">GoodCoin<span class="direita">${VERSAO_APP}</span></div></div>`);
+  folha.dataset.modo = 'ajustes';
+}
+
+// Precisa rodar direto do toque (sem esperar nada antes), senão o iOS bloqueia o menu de compartilhar.
+async function exportar() {
+  const nome = `goodcoin-backup-${iso(new Date())}.json`;
+  const arquivo = new File([JSON.stringify(montarBackup(), null, 1)], nome, { type: 'application/json' });
+  try {
+    if (navigator.canShare?.({ files: [arquivo] })) await navigator.share({ files: [arquivo], title: 'Backup do GoodCoin' });
+    else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(arquivo);
+      a.download = nome;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    }
+  } catch (e) {
+    if (e.name === 'AbortError') return false; // você fechou o menu sem salvar
+    avisar(`${ic('circle-alert')}<span>Não foi possível exportar. ${esc(e.message || '')}</span>`, 'erro');
+    return false;
+  }
+  await seguro(async () => { await gravarMeta('ultimoBackup', new Date().toISOString()); await gravarMeta('alterado', false); });
+  avisar(`${ic('check')}<span>Backup gerado. Confira se ele foi salvo em Arquivos.</span>`);
+  return true;
+}
+
+const escolherArquivo = document.getElementById('arquivo');
+escolherArquivo.addEventListener('change', async () => {
+  const f = escolherArquivo.files[0];
+  escolherArquivo.value = '';
+  if (!f) return;
+  let o;
+  try { o = JSON.parse(await f.text()); } catch { o = null; }
+  const problema = validarBackup(o);
+  if (problema) {
+    abrirFolha(`${topoFolha('Importar backup')}<p class="dica" style="padding:12px 0 20px">${esc(problema)}. Nada foi alterado.</p>
+      <button class="btn secundario" data-fechar>Entendi</button>`, lista);
+    return;
+  }
+  window.backupLido = o;
+  abrirFolha(`${topoFolha('Importar backup')}
+    <div class="grupo" style="margin-top:8px">
+      <div class="ajuste">Backup de<span class="direita">${o.exportadoEm ? new Date(o.exportadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'data desconhecida'}</span></div>
+      <div class="ajuste">Categorias<span class="direita">${o.categorias.length}</span></div>
+      <div class="ajuste">Lançamentos<span class="direita">${o.lancamentos.length}</span></div>
+    </div>
+    <p class="dica" style="padding:16px 0">Isso substitui tudo o que está no app agora (${dados.categorias.length} categorias e ${dados.lancamentos.length} lançamentos). Não dá para desfazer.</p>
+    <button class="btn perigo-cheio" data-confirmar-importar>Substituir tudo</button>
+    <button class="btn secundario" data-fechar style="margin-top:8px">Cancelar</button>`, lista);
 });
 
-// Movimento: troca de tela com a nova entrando de lado (direção conforme a ordem das abas ou do tempo)
+async function confirmarImportar() {
+  const o = window.backupLido;
+  if (!o) return;
+  if (!(await seguro(() => importar(o)))) return;
+  window.backupLido = null;
+  diaInicio = dados.meta.diaInicio ?? 4;
+  estado.ciclo = cicloDe(new Date());
+  estado.filtro = null;
+  fecharFolha(lista);
+  fecharFolha();
+  render();
+  crescerBarras();
+  avisar(`${ic('check')}<span>Backup importado: ${o.categorias.length} categorias e ${o.lancamentos.length} lançamentos</span>`);
+}
+
+async function mudarDiaInicio(d) {
+  if (!(await seguro(() => gravarMeta('diaInicio', d, true)))) return;
+  diaInicio = d;
+  estado.ciclo = cicloDe(new Date());
+  estado.ano = estado.ciclo.ano; estado.mesSel = estado.ciclo.mes;
+  folhaAjustes();
+  render();
+}
+
+// Pop-up ao abrir: se mudou algo desde o último backup, ou se é a primeira abertura de um ciclo novo.
+async function talvezLembrarBackup() {
+  const atual = cicloDe(new Date());
+  const temDados = dados.categorias.length || dados.lancamentos.length;
+  const cicloNovo = dados.meta.ultimoCicloAberto && dados.meta.ultimoCicloAberto !== atual.inicio;
+  if (dados.meta.ultimoCicloAberto !== atual.inicio) await seguro(() => gravarMeta('ultimoCicloAberto', atual.inicio));
+  if (!temDados || !(dados.meta.alterado || cicloNovo)) return;
+  abrirFolha(`${topoFolha('Backup')}
+    <p class="dica" style="padding:8px 0 4px">${cicloNovo ? `Começou ${atual.nome}. ` : ''}Você tem alterações que ainda não estão em nenhum backup.</p>
+    <p class="dica" style="padding:0 0 20px">Último backup: ${quando(dados.meta.ultimoBackup)}</p>
+    <button class="btn primario" data-exportar>Fazer backup agora</button>
+    <button class="btn secundario" data-fechar style="margin-top:8px">Depois</button>`);
+  folha.dataset.modo = 'lembrete';
+}
+
+// ---------------- Movimento ----------------
+// Troca de tela com a nova entrando de lado (direção conforme a ordem das abas ou do tempo)
 // e as barras crescendo. No iOS 18+ a tela antiga e a nova se cruzam; antes disso, a nova entra com fade.
 const ORDEM = ['mes', 'lancamentos', 'ano', 'categorias'];
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
@@ -487,7 +727,7 @@ function trocarTela(mudar, dir = 0, depois = () => {}) {
   transicao?.skipTransition();
   if (document.startViewTransition) {
     transicao = document.startViewTransition(aplicar);
-    transicao.ready.then(crescerBarras, () => {});
+    transicao.ready.then(() => crescerBarras(), () => {});
   } else {
     aplicar();
     tela.animate([{ opacity: 0, transform: `translateX(${dir * 20}px)` }, { opacity: 1, transform: 'none' }], { duration: 340, easing: EASE });
@@ -511,22 +751,26 @@ function mudarCiclo(novo) {
 }
 
 // O título pequeno da barra de cima aparece quando o título grande sai da tela (sem ouvir cada pixel de rolagem).
+let vigia = null, alturaVigia = 0;
 function vigiarTitulo() {
-  vigiaAtual?.disconnect();
   const h1 = tela.querySelector('.cab h1');
-  if (!h1) return;
-  // rootMargin precisa ser recriado com a altura real da barra de cima (muda com a Dynamic Island)
   const alto = document.querySelector('.barra-topo').offsetHeight;
-  vigiaCom(alto).observe(h1);
+  if (!vigia || alto !== alturaVigia) {
+    vigia?.disconnect();
+    alturaVigia = alto;
+    vigia = new IntersectionObserver(([e]) => document.body.classList.toggle('rolou', !e.isIntersecting), { rootMargin: `-${alto}px 0px 0px 0px` });
+  }
+  vigia.disconnect();
+  if (h1) vigia.observe(h1);
 }
-let vigiaAtual = null, alturaVigia = 0;
-function vigiaCom(alto) {
-  if (vigiaAtual && alto === alturaVigia) return vigiaAtual;
-  vigiaAtual?.disconnect();
-  alturaVigia = alto;
-  vigiaAtual = new IntersectionObserver(([e]) => document.body.classList.toggle('rolou', !e.isIntersecting), { rootMargin: `-${alto}px 0px 0px 0px` });
-  return vigiaAtual;
-}
+
+// ---------------- Eventos ----------------
+document.querySelector('.abas').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.aba === estado.aba) return window.scrollTo({ top: 0, behavior: 'smooth' });
+  irPara(b.dataset.aba);
+});
 
 document.getElementById('novo').addEventListener('click', folhaNovoGasto);
 document.getElementById('ajustes').addEventListener('click', folhaAjustes);
@@ -534,19 +778,22 @@ document.getElementById('ajustes').addEventListener('click', folhaAjustes);
 tela.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.ano) { const d = Number(b.dataset.ano); trocarTela(() => { estado.ano += d; }, d); }
-  else if (b.dataset.ciclo) mudarCiclo(ciclo(estado.ciclo.ano, estado.ciclo.mes + Number(b.dataset.ciclo)));
+  if (b.dataset.ano) {
+    const d = Number(b.dataset.ano);
+    const atual = cicloDe(new Date());
+    trocarTela(() => { estado.ano += d; estado.mesSel = estado.ano === atual.ano ? atual.mes : (d > 0 ? 0 : 11); }, d);
+  } else if (b.dataset.ciclo) mudarCiclo(ciclo(estado.ciclo.ano, estado.ciclo.mes + Number(b.dataset.ciclo)));
   else if ('cicloAtual' in b.dataset) mudarCiclo(cicloDe(new Date()));
-  else if (b.dataset.abrirCat) { estado.filtro = Number(b.dataset.abrirCat); irPara('lancamentos'); }
+  else if (b.dataset.abrirCat) { estado.filtro = Number(b.dataset.abrirCat); estado.busca = ''; irPara('lancamentos'); }
   else if ('filtro' in b.dataset) { estado.filtro = b.dataset.filtro ? Number(b.dataset.filtro) : null; render(); }
+  else if (b.dataset.lanc) folhaEditarGasto(Number(b.dataset.lanc));
   else if (b.dataset.mes) {
     estado.mesSel = Number(b.dataset.mes);
     render();
     const det = tela.querySelector('.detalhe');
     if (!calmo()) det.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: EASE });
     crescerBarras(det);
-  }
-  else if ('editarCat' in b.dataset) folhaCategoria(Number(b.dataset.editarCat) || null);
+  } else if ('editarCat' in b.dataset) folhaCategoria(Number(b.dataset.editarCat) || null);
 });
 
 tela.addEventListener('input', (e) => {
@@ -562,9 +809,13 @@ folha.addEventListener('click', (e) => {
   if ('fechar' in b.dataset) return fecharFolha();
   if ('escolherCat' in b.dataset) return listaCategorias();
   if ('salvarGasto' in b.dataset) return salvarGasto();
+  if (b.dataset.salvarEdicao) return salvarEdicao(Number(b.dataset.salvarEdicao));
+  if (b.dataset.apagarLanc) return apagarLanc(Number(b.dataset.apagarLanc));
   if ('salvarCat' in b.dataset) return salvarCategoria(Number(b.dataset.salvarCat) || null);
-  if (b.dataset.apagarCat) return apagarCategoria(Number(b.dataset.apagarCat));
-  if (b.dataset.tipo) { folha.dataset.tipo = b.dataset.tipo; atualizarFormGasto(); }
+  if (b.dataset.apagarCat) return pedirApagarCategoria(Number(b.dataset.apagarCat));
+  if ('exportar' in b.dataset) return exportar().then((ok) => { if (ok && folha.dataset.modo === 'lembrete') fecharFolha(); else if (ok) folhaAjustes(); });
+  if ('importar' in b.dataset) return escolherArquivo.click();
+  if (b.dataset.tipo) { folha.dataset.tipo = b.dataset.tipo; folha.querySelector('#f-erro').textContent = ''; atualizarFormGasto(); }
   const grupo = b.closest('[role="group"]');
   if (grupo) grupo.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b));
   if (b.dataset.cor) folha.dataset.cor = b.dataset.cor;
@@ -585,8 +836,7 @@ folha.addEventListener('beforeinput', (e) => {
   if (!('dinheiro' in i.dataset)) return;
   let c = centavos(i.value);
   if (e.inputType === 'insertText' || e.inputType === 'insertReplacementText') {
-    const dig = (e.data || '').replace(/\D/g, '');
-    for (const d of dig) c = c * 10 + Number(d);
+    for (const d of (e.data || '').replace(/\D/g, '')) c = c * 10 + Number(d);
   } else if (e.inputType.startsWith('delete')) {
     c = Math.floor(c / 10);
   } else if (e.inputType === 'insertFromPaste') {
@@ -605,7 +855,10 @@ folha.addEventListener('input', (e) => {
   }
   atualizarFormGasto();
 });
-folha.addEventListener('change', atualizarFormGasto);
+folha.addEventListener('change', (e) => {
+  if (e.target.id === 'a-dia') return mudarDiaInicio(Number(e.target.value));
+  atualizarFormGasto();
+});
 // O cursor fica sempre no fim, onde os números entram.
 folha.addEventListener('focusin', (e) => { if ('dinheiro' in e.target.dataset) requestAnimationFrame(() => e.target.setSelectionRange(99, 99)); });
 folha.addEventListener('click', (e) => { if (e.target.dataset && 'dinheiro' in e.target.dataset) e.target.setSelectionRange(99, 99); });
@@ -615,12 +868,23 @@ lista.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if ('fechar' in b.dataset) return fecharFolha(lista);
-  if (b.dataset.confirmarApagar) return concluirApagar(Number(b.dataset.confirmarApagar));
-  if (b.dataset.moverPara) return concluirApagar(Number(b.dataset.apagando), Number(b.dataset.moverPara));
+  if (b.dataset.confirmarApagar) return concluirApagarCategoria(Number(b.dataset.confirmarApagar));
+  if (b.dataset.moverPara) return concluirApagarCategoria(Number(b.dataset.apagando), Number(b.dataset.moverPara));
+  if (b.dataset.confirmarLanc) return apagarLanc(Number(b.dataset.confirmarLanc), 'esta');
+  if ('confirmarImportar' in b.dataset) return confirmarImportar();
+  if (b.dataset.alcance) {
+    const id = Number(lista.dataset.lanc);
+    return lista.dataset.acao === 'apagar' ? apagarLanc(id, b.dataset.alcance) : salvarEdicao(id, b.dataset.alcance);
+  }
+  if ('irCategorias' in b.dataset) {
+    fecharFolha(lista); fecharFolha();
+    if (estado.aba !== 'categorias') irPara('categorias');
+    return setTimeout(() => folhaCategoria(null), 350);
+  }
   if (b.dataset.catId) {
     const c = cat(Number(b.dataset.catId));
     folha.dataset.cat = c.id;
-    folha.querySelector('#f-cat').innerHTML = `${selo(c)}${esc(c.nome)}`;
+    folha.querySelector('#f-cat').innerHTML = linhaCat(c);
     folha.querySelector('#f-erro').textContent = '';
     fecharFolha(lista);
   }
@@ -629,8 +893,25 @@ lista.addEventListener('click', (e) => {
 // Sem isso o iOS não mostra o estado :active (o "afundar" do toque).
 document.addEventListener('touchstart', () => {}, { passive: true });
 
-render();
-crescerBarras();
+// ---------------- Início ----------------
+async function iniciar() {
+  try {
+    await abrir();
+  } catch (e) {
+    console.error(e);
+    tela.innerHTML = `<div class="vazio-tela"><h2>Não foi possível abrir os dados</h2><p>${esc(e.message || 'Erro desconhecido')}</p><p>Feche o app por completo e abra de novo. Seus dados não foram apagados.</p></div>`;
+    return;
+  }
+  diaInicio = dados.meta.diaInicio ?? 4;
+  estado.ciclo = cicloDe(new Date());
+  estado.ano = estado.ciclo.ano;
+  estado.mesSel = estado.ciclo.mes;
+  render();
+  crescerBarras();
+  navigator.storage?.persist?.(); // pede ao iOS para nunca apagar os dados por falta de espaço
+  talvezLembrarBackup();
+}
+iniciar();
 
 if ('serviceWorker' in navigator) {
   // Quando uma versão nova assume, recarrega sozinho (só se já havia uma versão antiga rodando).
@@ -638,4 +919,3 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (havia) location.reload(); });
   navigator.serviceWorker.register('sw.js');
 }
-navigator.storage?.persist?.();

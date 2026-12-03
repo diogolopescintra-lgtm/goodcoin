@@ -199,6 +199,32 @@ main {
 .ajuste.inativo { color: var(--mut); }
 .btn.perigo-cheio { background: var(--neg); color: #fff; }
 
+/* Primeira abertura e erros */
+.vazio-tela { padding: 32px 4px; display: grid; gap: 12px; }
+.vazio-tela h2 { font-size: 20px; font-weight: 600; }
+.vazio-tela p { color: var(--sec); }
+.vazio-tela .btn { margin-top: 8px; }
+
+/* Avisos (alertas de limite, erros, confirmações) */
+.aviso {
+  position: fixed; z-index: 20; left: 12px; right: 12px; max-width: 536px; margin: 0 auto;
+  top: calc(env(safe-area-inset-top) + 60px);
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 12px 14px; border-radius: 14px; background: #2a2826; border: 1px solid var(--linha); color: var(--txt);
+  font-size: 14px; line-height: 1.4;
+  opacity: 0; transform: translateY(-8px); pointer-events: none;
+  transition: opacity 200ms var(--ease), transform 300ms var(--ease);
+}
+.aviso.visivel { opacity: 1; transform: none; pointer-events: auto; }
+.aviso svg { flex: none; margin-top: 1px; color: var(--musgo); }
+.aviso.atencao svg { color: #d6ab45; }
+.aviso.estouro svg, .aviso.erro svg { color: var(--neg); }
+.aviso b { font-weight: 600; }
+.ajuste.seletor { position: relative; }
+.ajuste.seletor label { color: var(--txt); }
+.ajuste.seletor select { position: absolute; inset: 0; opacity: 0; width: 100%; }
+.btn:disabled { opacity: 0.6; }
+
 /* Barra de abas */
 .abas {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
@@ -253,7 +279,7 @@ html[data-dir="tras"] { --d: -1; }
 @media (prefers-reduced-motion: reduce) { .folha[open], .folha.saindo, .folha::backdrop { animation: none; } * { transition: none !important; } ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
 .folha .alca { width: 36px; height: 5px; border-radius: 3px; background: var(--raised); margin: 0 auto 8px; }
 .folha-topo { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
-.folha-topo h2 { font-size: 17px; font-weight: 600; }
+.folha-topo h2 { font-size: 17px; font-weight: 600; outline: none; }
 
 .segmentado { display: grid; grid-template-columns: repeat(2, 1fr); background: var(--raised); border-radius: 10px; padding: 2px; margin: 12px 0; }
 .segmentado button { height: 36px; border-radius: 8px; font-size: 14px; color: var(--sec); }
