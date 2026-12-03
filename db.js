@@ -5,7 +5,7 @@
 //   categoria  { id, nome, cor, icone, ordem, limites: [{ desde: 'AAAA-MM-DD', valor }] }
 //              'limites' é o histórico: vale o último cujo 'desde' é <= início do ciclo.
 //   lançamento { id, data, valor, cat, obs, grupo?, pi?, pn? }   (pi/pn = parcela i de n)
-//   meta       { chave, valor }   config, alertas já mostrados, dados de backup
+//   meta       { chave, valor }   config, alertas já mostrados, renda mensal (fontes), dados de backup
 
 const NOME = 'goodcoin';
 const VERSAO = 1;        // versão do banco; subir aqui exige um passo novo em migrar()
@@ -115,7 +115,7 @@ export function montarBackup() {
   return {
     app: 'goodcoin', formato: FORMATO, exportadoEm: new Date().toISOString(),
     categorias: dados.categorias, lancamentos: dados.lancamentos,
-    config: { diaInicio: dados.meta.diaInicio ?? 4 }, alertas: dados.meta.alertas ?? {},
+    config: { diaInicio: dados.meta.diaInicio ?? 4 }, alertas: dados.meta.alertas ?? {}, renda: dados.meta.renda ?? [],
   };
 }
 
@@ -141,6 +141,7 @@ export function validarBackup(o) {
     lids.add(l.id);
   }
   if (lids.size !== o.lancamentos.length) return 'O backup tem lançamentos repetidos';
+  if (o.renda !== undefined && (!Array.isArray(o.renda) || o.renda.some((f) => typeof f.nome !== 'string' || !f.nome || !inteiro(f.valor, 1) || !Number.isFinite(f.id)))) return 'A renda do backup está com defeito';
   const d = o.config?.diaInicio;
   if (d !== undefined && !(inteiro(d, 1) && d <= 28)) return 'O dia de início do backup é inválido';
   return '';
@@ -154,6 +155,7 @@ export function importar(o) {
     for (const l of o.lancamentos) s.l.put(l);
     s.m.put({ chave: 'diaInicio', valor: o.config?.diaInicio ?? 4 });
     s.m.put({ chave: 'alertas', valor: o.alertas ?? {} });
+    s.m.put({ chave: 'renda', valor: o.renda ?? [] });
     s.m.put({ chave: 'alterado', valor: false }); // o que está no app agora é igual ao backup
   }, { alterou: false });
 }

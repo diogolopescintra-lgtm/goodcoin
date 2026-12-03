@@ -25,17 +25,20 @@ body {
   font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   -webkit-tap-highlight-color: transparent;
-  height: 100%;
+  height: var(--alto, 100%);
   overflow: hidden; /* a página nunca rola; quem rola é o <main>, como num app nativo */
 }
-html { height: 100%; overflow: hidden; }
+/* --alto = altura real da tela do iPhone, medida em app.js. O iOS às vezes informa uma tela menor
+   (bug do teclado e do iOS 26), e aí tudo que é preso "embaixo" sobe uns 59 pontos.
+   Por isso o que fica embaixo usa bottom: calc(100% - --alto), que cai no fim real da tela. */
+html { height: var(--alto, 100%); overflow: hidden; }
 button, input, select { font: inherit; color: inherit; }
 button { background: none; border: 0; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 :focus-visible { outline: 2px solid var(--musgo); outline-offset: 2px; }
 
 main {
-  position: fixed; inset: 0;
+  position: fixed; top: 0; left: 0; right: 0; bottom: calc(100% - var(--alto, 100%));
   overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   padding-top: calc(env(safe-area-inset-top) + 56px);
@@ -235,9 +238,20 @@ main::-webkit-scrollbar, .folha::-webkit-scrollbar, .filtros::-webkit-scrollbar 
 .ajuste.seletor select { position: absolute; inset: 0; opacity: 0; width: 100%; }
 .btn:disabled { opacity: 0.6; }
 
+/* Renda (aba Ano) */
+.renda { margin-bottom: 16px; }
+.renda .resta { display: flex; align-items: center; gap: 2px; }
+.renda .resta svg { width: 16px; height: 16px; color: var(--mut); }
+.renda .comparacao { display: grid; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--linha); }
+.renda .comparacao div { display: flex; justify-content: space-between; font-size: 14px; color: var(--sec); }
+.renda .comparacao div b { font-weight: 500; color: var(--txt); }
+.renda .comparacao .sobra b { color: var(--musgo); }
+.renda .comparacao .sobra.neg b { color: var(--neg); }
+#sonda { position: fixed; top: 0; left: 0; width: 0; padding-top: env(safe-area-inset-top); visibility: hidden; pointer-events: none; }
+
 /* Barra de abas */
 .abas {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  position: fixed; left: 0; right: 0; bottom: calc(100% - var(--alto, 100%)); z-index: 10;
   display: grid; grid-template-columns: repeat(4, 1fr); align-items: center;
   padding: 6px calc(env(safe-area-inset-right) + 8px) calc(env(safe-area-inset-bottom) + 6px) calc(env(safe-area-inset-left) + 8px);
   background: var(--card);
@@ -252,7 +266,8 @@ main::-webkit-scrollbar, .folha::-webkit-scrollbar, .filtros::-webkit-scrollbar 
 /* Folha (sheet) */
 .folha {
   overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
-  margin: auto auto 0; width: 100%; max-width: 560px; max-height: calc(100dvh - env(safe-area-inset-top) - 8px); /* nunca sobe até a ilha */
+  inset: 0 0 calc(100% - var(--alto, 100%)) 0;
+  margin: auto auto 0; width: 100%; max-width: 560px; max-height: calc(var(--alto, 100dvh) - env(safe-area-inset-top) - 8px); /* nunca sobe até a ilha */
   background: var(--card); color: var(--txt); border: 0; border-radius: 20px 20px 0 0;
   padding: 0 16px; scrollbar-width: none;
 }
@@ -266,7 +281,7 @@ main::-webkit-scrollbar, .folha::-webkit-scrollbar, .filtros::-webkit-scrollbar 
 .fim-folha { height: calc(env(safe-area-inset-bottom) + 16px); }
 .folha[open] { animation: subir 420ms cubic-bezier(0.32, 0.72, 0, 1); }
 .folha.saindo { animation: descer 260ms cubic-bezier(0.32, 0.72, 0, 1) forwards; }
-.folha::backdrop { background: rgba(0, 0, 0, 0.55); animation: escurecer 420ms ease; }
+.folha::backdrop { background: rgba(0, 0, 0, 0.55); animation: escurecer 420ms ease; inset: 0 0 calc(100% - var(--alto, 100%)) 0; }
 .folha.saindo::backdrop { animation: escurecer 260ms ease reverse forwards; }
 @keyframes subir { from { transform: translateY(100%); } }
 @keyframes descer { to { transform: translateY(100%); } }

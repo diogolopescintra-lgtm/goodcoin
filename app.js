@@ -4,7 +4,7 @@ import {
   adicionarLancamentos, atualizarLancamentos, apagarLancamentos, montarBackup, validarBackup, importar,
 } from './db.js';
 
-const VERSAO_APP = 'v1.2';
+const VERSAO_APP = 'v1.3';
 
 const PALETA = [
   ['Esmeralda', '#4fae84'], ['Teal', '#3aa5ad'], ['Azul', '#5b8fd9'], ['Índigo', '#7a7ee0'], ['Ameixa', '#ab6cc0'],
@@ -241,6 +241,7 @@ function telaAno() {
       <div><span class="rotulo">Maior mês</span><div class="num">${iMaior < 0 ? '—' : Mai(MESES[iMaior]).slice(0, 3)}<small>${iMaior < 0 ? '' : reais(totais[iMaior])}</small></div></div>
       <div><span class="rotulo">Total no ano</span><div class="num">${reais(totalAno)}</div></div>
     </div>
+    ${cartaoRenda(vSel ?? 0, estimados[sel], MESES[sel])}
     <div class="grafico">
       <svg viewBox="0 -4 ${W} ${H + 24}" role="img" aria-label="Gasto por mês em ${ano}">
         ${grade}
@@ -254,6 +255,73 @@ function telaAno() {
       <div class="legenda"><span><i></i>Gasto</span><span><i class="tracejado"></i>Estimado</span><span><i class="ponto"></i>Acima</span></div>
     </div>
     <div class="detalhe">${detalhe}</div>`;
+}
+
+// ---------------- Renda mensal (só para comparar com o que você gasta) ----------------
+const fontes = () => dados.meta.renda || [];
+const rendaTotal = () => fontes().reduce((s, f) => s + f.valor, 0);
+
+function cartaoRenda(gasto, previsto, nomeMes) {
+  const renda = rendaTotal();
+  if (!fontes().length) {
+    return `<button class="card renda" data-renda><div class="card-topo"><span class="selo" style="background:#9cae6a2e;color:#9cae6a">${ic('wallet')}</span>
+      <span class="nome">Renda mensal</span><span class="resta">Adicionar ${ic('chevron-right')}</span></div></button>`;
+  }
+  const sobra = renda - gasto;
+  return `<button class="card renda" data-renda>
+    <div class="card-topo"><span class="selo" style="background:#9cae6a2e;color:#9cae6a">${ic('wallet')}</span>
+      <span class="nome">Renda mensal</span><span class="resta">${brl(renda)} ${ic('chevron-right')}</span></div>
+    <div class="comparacao">
+      <div><span>Previsto em ${nomeMes}</span><b>${brl(previsto)}</b></div>
+      <div><span>Gasto em ${nomeMes}</span><b>${brl(gasto)}</b></div>
+      <div class="sobra${sobra < 0 ? ' neg' : ''}"><span>${sobra < 0 ? 'Faltou' : 'Sobra'} (renda − gasto)</span><b>${brl(Math.abs(sobra))}</b></div>
+    </div>
+  </button>`;
+}
+
+function folhaRenda() {
+  abrirFolha(`
+    ${topoFolha('Renda mensal')}
+    <p class="dica" style="text-align:left;padding:4px 0 12px">Suas fontes de renda por mês. Servem só para comparar com o que você gasta.</p>
+    ${fontes().length ? `<div class="grupo">${fontes().map((f) => `
+      <button class="item" data-fonte="${f.id}"><span class="meio"><span class="obs">${esc(f.nome)}</span></span><span class="valor">${brl(f.valor)}</span>${ic('chevron-right')}</button>`).join('')}
+    </div>
+    <div class="linha-valores" style="padding:12px 4px 4px"><span>Total por mês</span><span style="color:var(--txt);font-weight:500">${brl(rendaTotal())}</span></div>` : ''}
+    <button class="btn secundario" data-nova-fonte>${ic('plus')}Adicionar fonte de renda</button>`);
+  folha.dataset.modo = 'renda';
+}
+
+function folhaFonte(id) {
+  const f = fontes().find((x) => x.id === id) || { nome: '', valor: 0 };
+  abrirFolha(`
+    ${topoFolha(id ? 'Editar fonte' : 'Nova fonte de renda')}
+    <div class="campo"><label for="r-nome">Nome</label><input id="r-nome" value="${esc(f.nome)}" placeholder="Salário" autocomplete="off" maxlength="40" autocapitalize="sentences" enterkeyhint="done"></div>
+    <div class="campo"><label for="r-valor">Por mês</label><span class="prefixo">R$</span><input id="r-valor" data-dinheiro inputmode="numeric" value="${fmtValor(f.valor)}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
+    <p class="erro" id="r-erro" role="alert"></p>
+    <button class="btn primario" data-salvar-fonte="${id || ''}">Salvar</button>
+    ${id ? `<button class="btn perigo" data-apagar-fonte="${id}" style="margin-top:8px">Apagar fonte</button>` : ''}`, lista);
+  if (!id) lista.querySelector('#r-nome').focus();
+}
+
+async function salvarFonte(id) {
+  const nome = lista.querySelector('#r-nome').value.trim();
+  const valor = centavos(lista.querySelector('#r-valor').value);
+  const erro = !nome ? 'Digite o nome' : !valor ? 'Digite o valor' : '';
+  lista.querySelector('#r-erro').textContent = erro;
+  if (erro) return;
+  const nova = id ? fontes().map((f) => (f.id === id ? { ...f, nome, valor } : f)) : [...fontes(), { id: Date.now(), nome, valor }];
+  if (!(await seguro(() => gravarMeta('renda', nova, true)))) return;
+  tremer();
+  fecharFolha(lista);
+  folhaRenda();
+  render();
+}
+
+async function apagarFonte(id) {
+  if (!(await seguro(() => gravarMeta('renda', fontes().filter((f) => f.id !== id), true)))) return;
+  fecharFolha(lista);
+  folhaRenda();
+  render();
 }
 
 function voltarAoAtual() {
@@ -631,7 +699,8 @@ function folhaAjustes() {
     </div>
     <p class="nota">O ciclo vai do dia ${diaInicio} até o dia ${diaInicio === 1 ? 'último do mesmo mês' : `${diaInicio - 1} do mês seguinte`}.</p>
     <div class="secao">Sobre</div>
-    <div class="grupo"><div class="ajuste">GoodCoin<span class="direita">${VERSAO_APP}</span></div></div>`);
+    <div class="grupo"><div class="ajuste">GoodCoin<span class="direita">${VERSAO_APP}</span></div></div>
+    <p class="nota">Diagnóstico: ${emApp ? 'app' : 'Safari'} · tela ${innerWidth}×${Math.max(screen.width, screen.height)} · área ${innerHeight} · iOS ${versaoIOS}</p>`);
   folha.dataset.modo = 'ajustes';
 }
 
@@ -805,6 +874,7 @@ tela.addEventListener('click', (e) => {
     if (!calmo()) det.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: EASE });
     crescerBarras(det);
   } else if ('editarCat' in b.dataset) folhaCategoria(Number(b.dataset.editarCat) || null);
+  else if ('renda' in b.dataset) folhaRenda();
 });
 
 tela.addEventListener('input', (e) => {
@@ -826,6 +896,8 @@ folha.addEventListener('click', (e) => {
   if (b.dataset.apagarCat) return pedirApagarCategoria(Number(b.dataset.apagarCat));
   if ('exportar' in b.dataset) return exportar().then((ok) => { if (ok && folha.dataset.modo === 'lembrete') fecharFolha(); else if (ok) folhaAjustes(); });
   if ('importar' in b.dataset) return escolherArquivo.click();
+  if (b.dataset.fonte) return folhaFonte(Number(b.dataset.fonte));
+  if ('novaFonte' in b.dataset) return folhaFonte(null);
   if (b.dataset.tipo) { folha.dataset.tipo = b.dataset.tipo; folha.querySelector('#f-erro').textContent = ''; atualizarFormGasto(); }
   const grupo = b.closest('[role="group"]');
   if (grupo) grupo.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b));
@@ -842,7 +914,7 @@ folha.addEventListener('click', (e) => {
 // Campo de dinheiro: começa em 0,00 e cada número novo entra pela direita (1 → 0,01 → 0,12 → 1,23).
 // Trabalha com o valor em centavos e ignora onde está o cursor, então a ordem dos números nunca embaralha.
 const MAX_CENTAVOS = 999999999; // R$ 9.999.999,99
-folha.addEventListener('beforeinput', (e) => {
+for (const painel of [folha, lista]) painel.addEventListener('beforeinput', (e) => {
   const i = e.target;
   if (!('dinheiro' in i.dataset)) return;
   let c = centavos(i.value);
@@ -858,7 +930,7 @@ folha.addEventListener('beforeinput', (e) => {
   i.setSelectionRange(i.value.length, i.value.length);
   i.dispatchEvent(new Event('input', { bubbles: true }));
 });
-folha.addEventListener('input', (e) => {
+for (const painel of [folha, lista]) painel.addEventListener('input', (e) => {
   const i = e.target;
   if ('dinheiro' in i.dataset) {
     i.value = fmtValor(Math.min(centavos(i.value), MAX_CENTAVOS));
@@ -871,8 +943,10 @@ folha.addEventListener('change', (e) => {
   atualizarFormGasto();
 });
 // O cursor fica sempre no fim, onde os números entram.
-folha.addEventListener('focusin', (e) => { if ('dinheiro' in e.target.dataset) requestAnimationFrame(() => e.target.setSelectionRange(99, 99)); });
-folha.addEventListener('click', (e) => { if (e.target.dataset && 'dinheiro' in e.target.dataset) e.target.setSelectionRange(99, 99); });
+for (const painel of [folha, lista]) {
+  painel.addEventListener('focusin', (e) => { if ('dinheiro' in e.target.dataset) requestAnimationFrame(() => e.target.setSelectionRange(99, 99)); });
+  painel.addEventListener('click', (e) => { if (e.target.dataset && 'dinheiro' in e.target.dataset) e.target.setSelectionRange(99, 99); });
+}
 
 lista.addEventListener('click', (e) => {
   if (foraDaFolha(e, lista)) return fecharFolha(lista);
@@ -883,6 +957,8 @@ lista.addEventListener('click', (e) => {
   if (b.dataset.moverPara) return concluirApagarCategoria(Number(b.dataset.apagando), Number(b.dataset.moverPara));
   if (b.dataset.confirmarLanc) return apagarLanc(Number(b.dataset.confirmarLanc), 'esta');
   if ('confirmarImportar' in b.dataset) return confirmarImportar();
+  if ('salvarFonte' in b.dataset) return salvarFonte(Number(b.dataset.salvarFonte) || null);
+  if (b.dataset.apagarFonte) return apagarFonte(Number(b.dataset.apagarFonte));
   if (b.dataset.alcance) {
     const id = Number(lista.dataset.lanc);
     return lista.dataset.acao === 'apagar' ? apagarLanc(id, b.dataset.alcance) : salvarEdicao(id, b.dataset.alcance);
@@ -938,6 +1014,41 @@ const tremer = (() => {
   document.body.append(l);
   return () => { try { l.click(); } catch {} };
 })();
+
+// ---------- Altura real da tela ----------
+// No app instalado (retrato, barra de status por cima do conteúdo) a janela é a tela inteira do iPhone.
+// O iOS às vezes informa uma altura menor (bug depois do teclado e do iOS 26) e a barra de baixo sobe ~59 pt;
+// então medimos pela tela física e ancoramos o que fica embaixo nessa medida (ver --alto no CSS).
+const emApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const sonda = document.getElementById('sonda');
+let maiorAltura = 0;
+function medirTela() {
+  maiorAltura = Math.max(maiorAltura, innerHeight);
+  const topoSeguro = parseFloat(getComputedStyle(sonda).paddingTop) || 0;
+  const retrato = innerHeight >= innerWidth;
+  const alto = emApp && retrato && topoSeguro > 0 ? Math.max(screen.width, screen.height) : innerHeight;
+  document.documentElement.style.setProperty('--alto', alto + 'px');
+}
+medirTela();
+addEventListener('resize', medirTela);
+addEventListener('orientationchange', () => setTimeout(medirTela, 300));
+// Depois que o teclado fecha, se o iOS ficou com a tela "encolhida", força ele a recalcular
+// (esconder e mostrar o conteúdo num único quadro; a posição da rolagem é mantida).
+document.addEventListener('focusout', (e) => {
+  if (!emApp || !e.target.matches('input, select')) return;
+  setTimeout(() => {
+    if (document.activeElement?.matches('input')) return; // foi só de um campo para outro
+    if (innerHeight < maiorAltura - 4) {
+      const y = tela.scrollTop;
+      tela.style.display = 'none';
+      void tela.offsetHeight;
+      tela.style.display = '';
+      tela.scrollTop = y;
+    }
+    medirTela();
+  }, 150);
+});
+const versaoIOS = (navigator.userAgent.match(/OS (\d+)_(\d+)/) || []).slice(1).join('.') || '?';
 
 // Sem isso o iOS não mostra o estado :active (o "afundar" do toque).
 document.addEventListener('touchstart', () => {}, { passive: true });
