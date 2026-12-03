@@ -15,7 +15,7 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; touch-action: manipulation; } /* sem zoom no toque duplo */
 body {
   background: var(--bg);
   color: var(--txt);
@@ -167,6 +167,26 @@ main {
 .rank .meio .barra { margin: 6px 0 0; height: 4px; }
 .rank .v { font-size: 14px; font-weight: 500; text-align: right; }
 .rank .v small { display: block; font-size: 12px; font-weight: 400; color: var(--mut); }
+
+/* Formulário de gasto */
+.campo select { flex: 1; min-width: 0; background: none; border: 0; outline: 0; font-size: 16px; color: var(--txt); text-align: right; text-align-last: right; -webkit-appearance: none; appearance: none; }
+.campo .prefixo { color: var(--mut); margin-left: auto; }
+.campo-btn { width: 100%; text-align: left; border-bottom: 0; }
+.campo-btn .rot { color: var(--sec); width: 96px; flex: none; }
+.campo-btn .escolhida { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.campo-btn .escolhida .selo { width: 28px; height: 28px; border-radius: 8px; }
+.campo-btn .escolhida .selo svg { width: 16px; height: 16px; }
+.campo-btn .vazio { color: var(--mut); }
+.campo-btn > svg { color: var(--mut); }
+.campo-btn:active { background: var(--raised); }
+.dica { font-size: 13px; color: var(--sec); text-align: center; padding: 0 0 8px; }
+#f-resumo { text-align: left; padding: 10px 0 0; border-top: 1px solid var(--linha); }
+.erro { font-size: 14px; color: var(--neg); min-height: 20px; padding: 8px 0; }
+.erro:empty { min-height: 8px; padding: 0; }
+.item .marca { color: var(--musgo); }
+.chip.voltar { margin: -8px 0 12px; }
+.chip.voltar svg { width: 16px; height: 16px; }
+#lista { z-index: 2; max-height: 80dvh; overflow-y: auto; }
 
 /* Barra de abas */
 .abas {
