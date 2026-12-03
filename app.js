@@ -29,8 +29,8 @@ const exemplo = {
     { data: '2026-12-02', valor: 4200, cat: 3, obs: 'Uber plantão' },
     { data: '2026-12-01', valor: 13800, cat: 2, obs: 'Jantar Santa Luzia' },
     { data: '2026-12-01', valor: 9990, cat: 6, obs: 'Fone novo', parcela: '2/5' },
-    { data: '2026-11-30', valor: 142000, cat: 4, obs: 'Condomínio', fixo: true },
-    { data: '2026-11-28', valor: 21500, cat: 5, obs: 'Mensalidade BJJ', fixo: true },
+    { data: '2026-11-30', valor: 142000, cat: 4, obs: 'Condomínio' },
+    { data: '2026-11-28', valor: 21500, cat: 5, obs: 'Mensalidade BJJ' },
     { data: '2026-11-27', valor: 34700, cat: 2, obs: 'Aniversário' },
     { data: '2026-11-25', valor: 42450, cat: 1, obs: 'Compra do mês' },
     { data: '2026-11-20', valor: 12600, cat: 3, obs: 'Combustível' },
@@ -166,7 +166,7 @@ function listaLancamentos() {
       <div class="grupo">${ls.map((l) => { const c = cat(l.cat); return `
         <div class="item">${selo(c)}
           <span class="meio"><span class="obs">${esc(l.obs || c.nome)}${l.parcela ? ` (${l.parcela})` : ''}</span>
-            <span class="meta">${esc(c.nome)}${l.fixo ? ` · ${ic('repeat')} fixo` : ''}${l.parcela ? ` · ${ic('layers')} parcelado` : ''}</span></span>
+            <span class="meta">${esc(c.nome)}${l.parcela ? ` · ${ic('layers')} parcelado` : ''}</span></span>
           <span class="valor">${brl(l.valor)}</span>
         </div>`; }).join('')}</div>`).join('') || '<p class="nota">Nenhum lançamento neste ciclo</p>'}`;
 }
@@ -198,7 +198,7 @@ function folhaAjustes() {
       <div class="ajuste">${ic('calendar')}Dia de início do ciclo<span class="direita">dia ${DIA_INICIO}</span></div>
     </div>
     <div class="secao">Sobre</div>
-    <div class="grupo"><div class="ajuste">GoodCoin<span class="direita">v0.7 · prévia</span></div></div>`);
+    <div class="grupo"><div class="ajuste">GoodCoin<span class="direita">v0.8 · prévia</span></div></div>`);
 }
 
 function telaAno() {
@@ -340,7 +340,7 @@ function folhaNovoGasto() {
   abrirFolha(`
     <div class="folha-topo"><button class="icone-btn" data-fechar aria-label="Fechar">${ic('x')}</button><h2>Novo gasto</h2><span style="width:44px"></span></div>
     <div class="segmentado" role="group" aria-label="Tipo">
-      <button aria-pressed="true" data-tipo="vista">À vista</button><button aria-pressed="false" data-tipo="parcelado">Parcelado</button><button aria-pressed="false" data-tipo="fixo">Fixo</button>
+      <button aria-pressed="true" data-tipo="vista">À vista</button><button aria-pressed="false" data-tipo="parcelado">Parcelado</button>
     </div>
     <div class="campo-valor"><span>R$</span><input id="f-valor" data-dinheiro inputmode="numeric" value="0,00" aria-label="Valor" autocomplete="off"></div>
     <p class="dica" id="f-dica-valor" hidden>Valor total da compra</p>
@@ -368,14 +368,12 @@ function atualizarFormGasto() {
   $('f-parcelado').hidden = tipo !== 'parcelado';
   folha.querySelectorAll('.seletor').forEach((d) => { d.querySelector('.mostra').textContent = d.querySelector('select').selectedOptions[0].text; });
   $('f-dica-valor').hidden = tipo !== 'parcelado';
-  $('f-rot-data').textContent = { vista: 'Data', parcelado: '1ª parcela', fixo: 'Começa em' }[tipo];
+  $('f-rot-data').textContent = tipo === 'parcelado' ? '1ª parcela' : 'Data';
   let resumo = '';
   if (tipo === 'parcelado' && valor && data) {
     const ps = gerarParcelas(valor, Number($('f-n').value), $('f-freq').value, data);
     const ult = ps.at(-1), [, m, d] = ult.data.split('-');
     resumo = `${ps.length}× de ${brl(ps[0].valor)}${ult.valor !== ps[0].valor ? ` · última ${brl(ult.valor)}` : ''} · termina em ${d}/${m}/${ult.data.slice(0, 4)}`;
-  } else if (tipo === 'fixo' && data) {
-    resumo = `Repete todo mês no dia ${Number(data.slice(8))}, até você encerrar`;
   }
   $('f-resumo').textContent = resumo;
   $('f-resumo').hidden = !resumo;
@@ -391,7 +389,7 @@ function salvarGasto() {
   if (tipo === 'parcelado') {
     for (const p of gerarParcelas(valor, Number($('f-n').value), $('f-freq').value, data)) exemplo.lancamentos.push({ ...p, cat: catId, obs });
   } else {
-    exemplo.lancamentos.push({ data, valor, cat: catId, obs, fixo: tipo === 'fixo' });
+    exemplo.lancamentos.push({ data, valor, cat: catId, obs });
   }
   fecharFolha();
   mudarCiclo(cicloDe(deIso(data))); // mostra o ciclo onde o gasto entrou

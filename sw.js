@@ -1,5 +1,5 @@
 // Ao mudar qualquer arquivo do app, aumente a versão para o iPhone baixar a atualização.
-const VERSAO = 'goodcoin-v7';
+const VERSAO = 'goodcoin-v8';
 const ARQUIVOS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/sprite.svg', 'icons/icon-180.png', 'icons/icon-512.png', 'icons/abertura/1170x2532.png', 'icons/abertura/1179x2556.png', 'icons/abertura/1206x2622.png', 'icons/abertura/1260x2736.png', 'icons/abertura/1284x2778.png', 'icons/abertura/1290x2796.png', 'icons/abertura/1320x2868.png'];
 
 self.addEventListener('install', (e) => {
