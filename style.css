@@ -293,7 +293,7 @@ main::-webkit-scrollbar, .folha::-webkit-scrollbar, .filtros::-webkit-scrollbar 
 .folha-topo { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
 .folha-topo h2 { font-size: 17px; font-weight: 600; outline: none; }
 
-.segmentado { display: grid; grid-template-columns: repeat(2, 1fr); background: var(--raised); border-radius: 10px; padding: 2px; margin: 12px 0; }
+.segmentado { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--raised); border-radius: 10px; padding: 2px; margin: 12px 0; }
 .segmentado button { height: 36px; border-radius: 8px; font-size: 14px; color: var(--sec); }
 .segmentado button[aria-pressed="true"] { background: #3a3835; color: var(--txt); }
 

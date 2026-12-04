@@ -1,10 +1,10 @@
 // GoodCoin — interface. Os dados moram em db.js (IndexedDB do iPhone).
 import {
   dados, abrir, gravarMeta, limiteNoCiclo, criarCategoria, editarCategoria, apagarCategoria,
-  adicionarLancamentos, atualizarLancamentos, apagarLancamentos, montarBackup, validarBackup, importar,
+  adicionarLancamentos, atualizarLancamentos, apagarLancamentos, operar, montarBackup, validarBackup, importar,
 } from './db.js';
 
-const VERSAO_APP = 'v1.3';
+const VERSAO_APP = 'v1.4';
 
 const PALETA = [
   ['Esmeralda', '#4fae84'], ['Teal', '#3aa5ad'], ['Azul', '#5b8fd9'], ['Índigo', '#7a7ee0'], ['Ameixa', '#ab6cc0'],
@@ -79,6 +79,40 @@ console.assert(somaData('2026-01-31', 'mensal', 1) === '2026-02-28', 'fim de mê
 console.assert(somaData('2028-02-29', 'anual', 1) === '2029-02-28', 'ano bissexto');
 console.assert(somaData('2026-12-20', 'quinzenal', 1) === '2027-01-04', 'quinzenal vira o ano');
 
+// Gastos fixos: um modelo por gasto; a cada ciclo o app cria o lançamento real dele.
+// Chave do ciclo = 'AAAA-MM' do mês em que ele começa (não muda se o dia de início mudar).
+const chaveDe = (c) => c.inicio.slice(0, 7);
+const cicloDaChave = (k, d = 0) => ciclo(Number(k.slice(0, 4)), Number(k.slice(5, 7)) - 1 + d);
+const proxChave = (k) => chaveDe(cicloDaChave(k, 1));
+const antChave = (k) => chaveDe(cicloDaChave(k, -1));
+// Data do fixo dentro de um ciclo: dia >= início do ciclo cai no 1º mês; senão, no mês seguinte. 31 vira o último dia.
+function dataNoCiclo(c, dia) {
+  const [a, m] = dia >= diaInicio ? [c.ano, c.mes] : [c.ano, c.mes + 1];
+  return iso(new Date(a, m, Math.min(dia, new Date(a, m + 1, 0).getDate())));
+}
+console.assert(dataNoCiclo(ciclo(2026, 11), 10) === '2026-12-10', 'fixo dia 10 em dezembro');
+console.assert(dataNoCiclo(ciclo(2026, 11), 2) === '2027-01-02', 'fixo dia 2 cai em janeiro (ciclo de dezembro)');
+console.assert(dataNoCiclo(ciclo(2027, 1), 31) === '2027-02-28', 'fixo dia 31 em fevereiro');
+console.assert(proxChave('2026-12') === '2027-01' && antChave('2027-01') === '2026-12', 'chaves de ciclo');
+
+const fixos = () => dados.meta.fixos || [];
+const fixoDe = (id) => fixos().find((f) => f.id === id);
+// Lançamentos que ainda faltam criar: do ciclo de início até o atual (ou até o 1º, se começar no futuro).
+function ocorrenciasPendentes(lista = fixos()) {
+  const atual = chaveDe(cicloDe(new Date()));
+  const ja = new Set(dados.lancamentos.filter((l) => l.fixo).map((l) => `${l.fixo}|${l.fixoCiclo}`));
+  const novos = [];
+  for (const f of lista) {
+    let fim = f.desde > atual ? f.desde : atual;
+    if (f.ate && f.ate < fim) fim = f.ate;
+    for (let k = f.desde, n = 0; k <= fim && n < 600; k = proxChave(k), n++) {
+      if (f.pulados.includes(k) || ja.has(`${f.id}|${k}`)) continue;
+      novos.push({ data: dataNoCiclo(cicloDaChave(k), f.dia), valor: f.valor, cat: f.cat, obs: f.obs, fixo: f.id, fixoCiclo: k });
+    }
+  }
+  return novos;
+}
+
 const estado = { aba: 'mes', filtro: null, busca: '', ano: 0, mesSel: 0, cab: {}, ciclo: null };
 
 // Contas de um ciclo
@@ -89,6 +123,7 @@ const gastoPorCat = (c) => {
 };
 const estimadoDo = (c) => dados.categorias.reduce((s, x) => s + limiteNoCiclo(x, c.inicio), 0);
 const nomeLanc = (l) => esc(l.obs || cat(l.cat).nome) + (l.grupo ? ` (${l.pi}/${l.pn})` : '');
+const marcaTipo = (l) => (l.grupo ? `${ic('layers')} parcelado` : l.fixo ? `${ic('repeat')} fixo` : '');
 
 function barra(gasto, limite, cor, grossa) {
   const p = limite ? Math.min(gasto / limite, 1) * 100 : (gasto ? 100 : 0);
@@ -156,7 +191,7 @@ function listaLancamentos() {
       <div class="grupo">${ls.map((l) => { const c = cat(l.cat); return `
         <button class="item" data-lanc="${l.id}">${selo(c)}
           <span class="meio"><span class="obs">${nomeLanc(l)}</span>
-            ${l.obs || l.grupo ? `<span class="meta">${l.obs ? esc(c.nome) : ''}${l.obs && l.grupo ? ' · ' : ''}${l.grupo ? `${ic('layers')} parcelado` : ''}</span>` : ''}</span>
+            ${l.obs || marcaTipo(l) ? `<span class="meta">${l.obs ? esc(c.nome) : ''}${l.obs && marcaTipo(l) ? ' · ' : ''}${marcaTipo(l)}</span>` : ''}</span>
           <span class="valor">${brl(l.valor)}</span>
         </button>`; }).join('')}</div>`).join('') || `<p class="nota">${vazio}</p>`;
 }
@@ -173,7 +208,21 @@ function telaCategorias() {
     </div>
     <p class="nota">Limite mensal de cada categoria. A soma é o estimado do mês: ${brl(estimadoDo(atual))}</p>`
     : '<p class="nota">Crie as categorias do seu orçamento. Elas valem para todos os meses.</p>'}
-    <div style="padding-top:16px"><button class="btn secundario" data-editar-cat="">${ic('plus')}Nova categoria</button></div>`;
+    <div style="padding-top:16px"><button class="btn secundario" data-editar-cat="">${ic('plus')}Nova categoria</button></div>
+    ${dados.categorias.length ? secaoFixos() : ''}`;
+}
+
+function secaoFixos() {
+  const atual = chaveDe(cicloDe(new Date()));
+  const ativos = fixos().filter((f) => !f.ate || f.ate >= atual).sort((a, b) => a.dia - b.dia);
+  return `<div class="secao" style="padding-top:32px">Gastos fixos</div>
+    ${ativos.length ? `<div class="grupo">${ativos.map((f) => { const c = cat(f.cat); return `
+      <button class="item" data-fixo="${f.id}">${selo(c)}<span class="meio"><span class="obs">${esc(f.obs || c.nome)}</span>
+        <span class="meta">${esc(c.nome)} · todo dia ${f.dia}${f.desde > atual ? ` · começa em ${MESES[cicloDaChave(f.desde).mes]}` : ''}</span></span>
+        <span class="valor">${brl(f.valor)}</span></button>`; }).join('')}</div>
+    <p class="nota">Entram sozinhos todo mês na categoria. Total: ${brl(ativos.reduce((s, f) => s + f.valor, 0))} por mês</p>`
+    : '<p class="nota">Mensalidades e assinaturas que se repetem todo mês. O app lança sozinho, sem você precisar adicionar.</p>'}
+    <div style="padding-top:8px"><button class="btn secundario" data-novo-fixo>${ic('repeat')}Novo gasto fixo</button></div>`;
 }
 
 function telaAno() {
@@ -452,12 +501,11 @@ for (const d of [folha, lista]) {
 const opc = (n, v, sel) => `<option value="${v}"${v === sel ? ' selected' : ''}>${n}</option>`;
 const linhaCat = (c) => (c ? `${selo(c)}${esc(c.nome)}` : '<span class="vazio">Escolher</span>');
 
-function folhaNovoGasto() {
+function folhaNovoGasto(tipo = 'vista') {
+  const t = (v, n) => `<button aria-pressed="${v === tipo}" data-tipo="${v}">${n}</button>`;
   abrirFolha(`
     ${topoFolha('Novo gasto')}
-    <div class="segmentado" role="group" aria-label="Tipo">
-      <button aria-pressed="true" data-tipo="vista">À vista</button><button aria-pressed="false" data-tipo="parcelado">Parcelado</button>
-    </div>
+    <div class="segmentado" role="group" aria-label="Tipo">${t('vista', 'À vista')}${t('parcelado', 'Parcelado')}${t('fixo', 'Fixo')}</div>
     <div class="campo-valor"><span>R$</span><input id="f-valor" data-dinheiro inputmode="numeric" value="0,00" aria-label="Valor" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
     <p class="dica" id="f-dica-valor" hidden>Valor total da compra</p>
     <button class="campo campo-btn" data-escolher-cat><span class="rot">Categoria</span><span class="escolhida" id="f-cat">${linhaCat()}</span>${ic('chevron-right')}</button>
@@ -466,12 +514,12 @@ function folhaNovoGasto() {
       <div class="campo seletor"><label for="f-n">Parcelas</label><span class="mostra"></span>${ic('chevrons-up-down')}<select id="f-n">${Array.from({ length: 47 }, (_, i) => opc(`${i + 2}×`, String(i + 2), '2')).join('')}</select></div>
       <div class="campo seletor"><label for="f-freq">Frequência</label><span class="mostra"></span>${ic('chevrons-up-down')}<select id="f-freq">${opc('Semanal', 'semanal')}${opc('Quinzenal (15 dias)', 'quinzenal')}${opc('Mensal', 'mensal', 'mensal')}${opc('Anual', 'anual')}</select></div>
     </div>
-    <div class="campo"><label for="f-obs">Observação</label><input id="f-obs" placeholder="Opcional" autocomplete="off" maxlength="80" autocapitalize="sentences" enterkeyhint="done"></div>
+    <div class="campo"><label for="f-obs" id="f-rot-obs">Observação</label><input id="f-obs" placeholder="Opcional" autocomplete="off" maxlength="80" autocapitalize="sentences" enterkeyhint="done"></div>
     <p class="dica" id="f-resumo"></p>
     <p class="erro" id="f-erro" role="alert"></p>
     <button class="btn primario" data-salvar-gasto>Salvar gasto</button>`);
   folha.dataset.modo = 'novo';
-  folha.dataset.tipo = 'vista';
+  folha.dataset.tipo = tipo;
   delete folha.dataset.cat;
   atualizarFormGasto();
   folha.querySelector('#f-valor').focus(); // já abre o teclado numérico
@@ -481,15 +529,15 @@ function folhaEditarGasto(id) {
   const l = dados.lancamentos.find((x) => x.id === id);
   if (!l) return;
   abrirFolha(`
-    ${topoFolha(l.grupo ? `Parcela ${l.pi} de ${l.pn}` : 'Editar gasto')}
+    ${topoFolha(l.grupo ? `Parcela ${l.pi} de ${l.pn}` : l.fixo ? `Gasto fixo · ${MESES[cicloDaChave(l.fixoCiclo).mes]}` : 'Editar gasto')}
     <div class="campo-valor"><span>R$</span><input id="f-valor" data-dinheiro inputmode="numeric" value="${fmtValor(l.valor)}" aria-label="Valor" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
-    ${l.grupo ? '<p class="dica">Valor desta parcela</p>' : ''}
+    ${l.grupo ? '<p class="dica">Valor desta parcela</p>' : l.fixo ? '<p class="dica">Valor deste mês</p>' : ''}
     <button class="campo campo-btn" data-escolher-cat><span class="rot">Categoria</span><span class="escolhida" id="f-cat">${linhaCat(cat(l.cat))}</span>${ic('chevron-right')}</button>
     <div class="campo"><label for="f-data">Data</label><input id="f-data" type="date" value="${l.data}"></div>
     <div class="campo"><label for="f-obs">Observação</label><input id="f-obs" placeholder="Opcional" autocomplete="off" maxlength="80" autocapitalize="sentences" enterkeyhint="done" value="${esc(l.obs)}"></div>
     <p class="erro" id="f-erro" role="alert"></p>
     <button class="btn primario" data-salvar-edicao="${l.id}">Salvar alterações</button>
-    <button class="btn perigo" data-apagar-lanc="${l.id}" style="margin-top:8px">Apagar ${l.grupo ? 'parcela' : 'gasto'}</button>`);
+    <button class="btn perigo" data-apagar-lanc="${l.id}" style="margin-top:8px">${l.grupo ? 'Apagar parcela' : l.fixo ? 'Apagar ou encerrar' : 'Apagar gasto'}</button>`);
   folha.dataset.modo = 'editar';
   folha.dataset.cat = l.cat;
 }
@@ -501,9 +549,20 @@ function atualizarFormGasto() {
   const tipo = folha.dataset.tipo, valor = centavos($('f-valor').value), data = $('f-data').value;
   $('f-parcelado').hidden = tipo !== 'parcelado';
   folha.querySelectorAll('.seletor').forEach((d) => { d.querySelector('.mostra').textContent = d.querySelector('select').selectedOptions[0].text; });
-  $('f-dica-valor').hidden = tipo !== 'parcelado';
-  $('f-rot-data').textContent = tipo === 'parcelado' ? '1ª parcela' : 'Data';
+  $('f-dica-valor').hidden = tipo === 'vista';
+  $('f-dica-valor').textContent = tipo === 'fixo' ? 'Valor por mês' : 'Valor total da compra';
+  $('f-rot-data').textContent = { vista: 'Data', parcelado: '1ª parcela', fixo: 'Começa em' }[tipo];
+  $('f-obs').placeholder = tipo === 'fixo' ? 'Ex.: Netflix' : 'Opcional';
+  $('f-rot-obs').textContent = tipo === 'fixo' ? 'Nome' : 'Observação';
+  folha.querySelector('[data-salvar-gasto]').textContent = tipo === 'fixo' ? 'Salvar gasto fixo' : 'Salvar gasto';
   let resumo = '';
+  if (tipo === 'fixo' && data) {
+    const dia = deIso(data).getDate(), c0 = cicloDe(deIso(data)), atual = cicloDe(new Date());
+    let antes = 0;
+    for (let k = chaveDe(c0); k < chaveDe(atual) && antes < 600; k = proxChave(k)) antes++;
+    resumo = `Entra sozinho todo mês no dia ${dia}${dia > 28 ? ' (ou no último dia do mês)' : ''}, até você encerrar`
+      + (antes ? `. Também lança ${antes === 1 ? 'o mês anterior' : `os ${antes} meses anteriores`}, desde ${c0.nome}` : '');
+  }
   if (tipo === 'parcelado' && valor && data) {
     const n = Number($('f-n').value);
     if (valor < n) resumo = `O valor é pequeno demais para ${n} parcelas`;
@@ -528,8 +587,12 @@ function lerForm() {
 async function salvarGasto() {
   const f = lerForm();
   if (!f) return;
-  let novos;
-  if (folha.dataset.tipo === 'parcelado') {
+  let novos, extra = {};
+  if (folha.dataset.tipo === 'fixo') {
+    const novo = { id: Date.now(), valor: f.valor, cat: f.cat, obs: f.obs, dia: deIso(f.data).getDate(), desde: chaveDe(cicloDe(deIso(f.data))), ate: null, pulados: [] };
+    novos = ocorrenciasPendentes([novo]);
+    extra = { fixos: [...fixos(), novo] };
+  } else if (folha.dataset.tipo === 'parcelado') {
     const n = Number(folha.querySelector('#f-n').value);
     if (f.valor < n) { folha.querySelector('#f-erro').textContent = `O valor é pequeno demais para ${n} parcelas`; return; }
     const grupo = `p${Date.now()}`;
@@ -539,7 +602,7 @@ async function salvarGasto() {
   }
   const botao = folha.querySelector('[data-salvar-gasto]');
   botao.disabled = true; // evita salvar duas vezes com toque duplo
-  if (!(await seguro(() => adicionarLancamentos(novos)))) { botao.disabled = false; return; }
+  if (!(await seguro(() => operar({ add: novos, meta: extra })))) { botao.disabled = false; return; }
   tremer();
   fecharFolha();
   mudarCiclo(cicloDe(deIso(f.data))); // mostra o ciclo onde o gasto entrou
@@ -565,11 +628,40 @@ function escolherAlcance(l, acao) {
 }
 const alcance = (l, a) => (a === 'esta' ? [l] : parcelasDo(l).filter((x) => a === 'todas' || x.pi >= l.pi));
 
+function escolherAlcanceFixo(l, acao) {
+  const mes = MESES[cicloDaChave(l.fixoCiclo).mes];
+  abrirFolha(`
+    ${topoFolha(acao === 'apagar' ? 'Apagar gasto fixo' : 'Alterar gasto fixo')}
+    <p class="dica" style="padding:4px 0 12px">${esc(l.obs || cat(l.cat).nome)} entra todo mês</p>
+    <div class="grupo">
+      ${acao === 'apagar'
+        ? `<button class="item" data-alcance="esta">Apagar só o de ${mes}</button>
+           <button class="item" data-alcance="encerrar">Encerrar: apagar o de ${mes} e não lançar mais</button>`
+        : `<button class="item" data-alcance="esta">Só ${mes}</button>
+           <button class="item" data-alcance="proximas">${Mai(mes)} e os próximos meses</button>`}
+    </div>
+    <p class="dica" style="text-align:left;padding-top:10px">Os meses anteriores ficam como estão.</p>
+    <button class="btn secundario" data-fechar>Cancelar</button>`, lista);
+  lista.dataset.acao = acao;
+  lista.dataset.lanc = l.id;
+}
+
 async function salvarEdicao(id, quais = 'esta') {
   const l = dados.lancamentos.find((x) => x.id === id);
   const f = lerForm();
   if (!l || !f) return;
   if (l.grupo && !lista.open && quais === 'esta' && parcelasDo(l).length > 1) return escolherAlcance(l, 'editar');
+  if (l.fixo && fixoDe(l.fixo) && !lista.open) return escolherAlcanceFixo(l, 'editar');
+  if (l.fixo && quais === 'proximas' && fixoDe(l.fixo)) {
+    // muda o modelo (meses que vêm) e os lançamentos deste mês em diante já criados
+    const dia = deIso(f.data).getDate();
+    const modelo = { ...fixoDe(l.fixo), valor: f.valor, cat: f.cat, obs: f.obs, dia };
+    const mudados = dados.lancamentos.filter((x) => x.fixo === l.fixo && x.fixoCiclo >= l.fixoCiclo)
+      .map((x) => ({ ...x, valor: f.valor, cat: f.cat, obs: f.obs, data: x.id === l.id ? f.data : dataNoCiclo(cicloDaChave(x.fixoCiclo), dia) }));
+    if (!(await seguro(() => operar({ put: mudados, meta: { fixos: fixos().map((x) => (x.id === modelo.id ? modelo : x)) } })))) return;
+    fecharFolha(lista); fecharFolha(); render(); conferirAlertas(mudados);
+    return;
+  }
   const delta = diasEntre(l.data, f.data);
   const mudados = alcance(l, quais).map((x) => ({
     ...x, cat: f.cat, obs: f.obs,
@@ -588,16 +680,105 @@ async function apagarLanc(id, quais) {
   if (!l) return;
   if (!quais) {
     if (l.grupo && parcelasDo(l).length > 1) return escolherAlcance(l, 'apagar');
+    if (l.fixo && fixoDe(l.fixo)) return escolherAlcanceFixo(l, 'apagar');
     abrirFolha(`${topoFolha('Apagar gasto')}
       <p class="dica" style="padding:12px 0 20px">${nomeLanc(l)} · ${brl(l.valor)} · ${dataBr(l.data)}</p>
       <button class="btn perigo-cheio" data-confirmar-lanc="${l.id}">Apagar gasto</button>
       <button class="btn secundario" data-fechar style="margin-top:8px">Cancelar</button>`, lista);
     return;
   }
-  if (!(await seguro(() => apagarLancamentos(alcance(l, quais).map((x) => x.id))))) return;
+  let ok;
+  const modelo = l.fixo && fixoDe(l.fixo);
+  if (modelo && quais === 'esta') {
+    // apaga só este mês e lembra disso, para o app não recriar
+    ok = await seguro(() => operar({ del: [l.id], meta: { fixos: fixos().map((x) => (x.id === modelo.id ? { ...x, pulados: [...x.pulados, l.fixoCiclo] } : x)) } }));
+  } else if (modelo && quais === 'encerrar') {
+    ok = await seguro(() => encerrarFixo(modelo, l.fixoCiclo));
+  } else {
+    ok = await seguro(() => apagarLancamentos(alcance(l, quais).map((x) => x.id)));
+  }
+  if (!ok) return;
   fecharFolha(lista);
   fecharFolha();
   render();
+}
+
+// Encerra um fixo a partir do ciclo 'desdeK' (inclusive): apaga os lançamentos desse ciclo em diante
+// e para de lançar. Se ele nem chegou a valer antes, o modelo é removido.
+function encerrarFixo(f, desdeK) {
+  const del = dados.lancamentos.filter((x) => x.fixo === f.id && x.fixoCiclo >= desdeK).map((x) => x.id);
+  const ate = antChave(desdeK);
+  const lista2 = ate < f.desde ? fixos().filter((x) => x.id !== f.id) : fixos().map((x) => (x.id === f.id ? { ...x, ate } : x));
+  return operar({ del, meta: { fixos: lista2 } });
+}
+
+// Folha do gasto fixo (aba Categorias): mudanças valem do ciclo atual em diante.
+function folhaFixo(id) {
+  const f = fixoDe(id);
+  if (!f) return;
+  const atual = cicloDe(new Date());
+  const desde = f.desde > chaveDe(atual) ? cicloDaChave(f.desde) : atual;
+  abrirFolha(`
+    ${topoFolha('Gasto fixo')}
+    <div class="campo-valor"><span>R$</span><input id="f-valor" data-dinheiro inputmode="numeric" value="${fmtValor(f.valor)}" aria-label="Valor por mês" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
+    <p class="dica">Valor por mês</p>
+    <button class="campo campo-btn" data-escolher-cat><span class="rot">Categoria</span><span class="escolhida" id="f-cat">${linhaCat(cat(f.cat))}</span>${ic('chevron-right')}</button>
+    <div class="campo seletor"><label for="x-dia">Dia do mês</label><span class="mostra">dia ${f.dia}</span>${ic('chevrons-up-down')}<select id="x-dia">${Array.from({ length: 31 }, (_, i) => opc(`dia ${i + 1}`, String(i + 1), String(f.dia))).join('')}</select></div>
+    <div class="campo"><label for="f-obs">Nome</label><input id="f-obs" placeholder="Ex.: Netflix" autocomplete="off" maxlength="80" autocapitalize="sentences" enterkeyhint="done" value="${esc(f.obs)}"></div>
+    <p class="dica" style="text-align:left;padding-top:10px">Mudanças valem a partir de ${desde.nome}. Os meses anteriores ficam como estão.</p>
+    <p class="erro" id="f-erro" role="alert"></p>
+    <button class="btn primario" data-salvar-fixo="${f.id}">Salvar</button>
+    <button class="btn perigo" data-encerrar-fixo="${f.id}" style="margin-top:8px">Encerrar gasto fixo</button>`);
+  folha.dataset.modo = 'fixo';
+  folha.dataset.cat = f.cat;
+}
+
+async function salvarFixo(id) {
+  const f = fixoDe(id);
+  const valor = centavos(folha.querySelector('#f-valor').value), catId = Number(folha.dataset.cat);
+  const erro = !valor ? 'Digite o valor' : !cat(catId) ? 'Escolha a categoria' : '';
+  folha.querySelector('#f-erro').textContent = erro;
+  if (erro || !f) return;
+  const dia = Number(folha.querySelector('#x-dia').value), obs = folha.querySelector('#f-obs').value.trim();
+  const desde = [f.desde, chaveDe(cicloDe(new Date()))].sort()[1];
+  const modelo = { ...f, valor, cat: catId, obs, dia };
+  const mudados = dados.lancamentos.filter((x) => x.fixo === id && x.fixoCiclo >= desde)
+    .map((x) => ({ ...x, valor, cat: catId, obs, data: dataNoCiclo(cicloDaChave(x.fixoCiclo), dia) }));
+  if (!(await seguro(() => operar({ put: mudados, meta: { fixos: fixos().map((x) => (x.id === id ? modelo : x)) } })))) return;
+  tremer();
+  fecharFolha();
+  render();
+  conferirAlertas(mudados);
+}
+
+function pedirEncerrarFixo(id) {
+  const f = fixoDe(id), atual = cicloDe(new Date()), k = chaveDe(atual);
+  const futuro = f.desde > k;
+  abrirFolha(`
+    ${topoFolha('Encerrar gasto fixo')}
+    <p class="dica" style="padding:4px 0 12px">${esc(f.obs || cat(f.cat).nome)} · ${brl(f.valor)} por mês</p>
+    <div class="grupo">
+      ${futuro ? `<button class="item" data-encerrar-desde="${f.desde}">Cancelar antes de começar</button>`
+        : `<button class="item" data-encerrar-desde="${proxChave(k)}">Encerrar depois de ${atual.nome}</button>
+           <button class="item" data-encerrar-desde="${k}">Encerrar já, sem cobrar em ${atual.nome}</button>`}
+    </div>
+    <p class="dica" style="text-align:left;padding-top:10px">Os meses anteriores continuam com o gasto lançado.</p>
+    <button class="btn secundario" data-fechar>Cancelar</button>`, lista);
+  lista.dataset.fixo = id;
+}
+
+async function concluirEncerrarFixo(id, desdeK) {
+  if (!(await seguro(() => encerrarFixo(fixoDe(id), desdeK)))) return;
+  fecharFolha(lista);
+  fecharFolha();
+  render();
+}
+
+// Cria os lançamentos de fixos que ainda faltam (ao abrir o app e quando ele volta da tela de fundo).
+async function sincronizarFixos() {
+  const novos = ocorrenciasPendentes();
+  if (!novos.length) return;
+  if (await seguro(() => adicionarLancamentos(novos))) { render(); await conferirAlertas(novos); }
 }
 
 function listaCategorias() {
@@ -656,18 +837,20 @@ async function salvarCategoria(id) {
 
 // Apagar nunca some com lançamentos: se a categoria tem algum, você escolhe para onde eles vão.
 function pedirApagarCategoria(id) {
-  const c = cat(id), n = dados.lancamentos.filter((l) => l.cat === id).length;
+  const c = cat(id), nl = dados.lancamentos.filter((l) => l.cat === id).length;
+  const nf = fixos().filter((f) => f.cat === id && f.ate === null).length, n = nl + nf; // só os fixos ativos
   const outras = dados.categorias.filter((x) => x.id !== id);
+  const oque = [nl ? `${nl} lançamento${nl > 1 ? 's' : ''}` : '', nf ? `${nf} gasto${nf > 1 ? 's' : ''} fixo${nf > 1 ? 's' : ''}` : ''].filter(Boolean).join(' e ');
   const topo = topoFolha(`Apagar ${esc(c.nome)}`);
   if (!n) {
     abrirFolha(`${topo}<p class="dica" style="padding:12px 0 20px">Essa categoria não tem lançamentos</p>
       <button class="btn perigo-cheio" data-confirmar-apagar="${id}">Apagar categoria</button>
       <button class="btn secundario" data-fechar style="margin-top:8px">Cancelar</button>`, lista);
   } else if (!outras.length) {
-    abrirFolha(`${topo}<p class="dica" style="padding:12px 0 20px">Crie outra categoria antes, para onde os ${n} lançamentos possam ir</p>
+    abrirFolha(`${topo}<p class="dica" style="padding:12px 0 20px">Ela tem ${oque}. Crie outra categoria antes, para onde eles possam ir</p>
       <button class="btn secundario" data-fechar>Entendi</button>`, lista);
   } else {
-    abrirFolha(`${topo}<p class="dica" style="padding:4px 0 12px">Ela tem ${n} lançamento${n > 1 ? 's' : ''}. Escolha para onde ${n > 1 ? 'eles vão' : 'ele vai'}:</p>
+    abrirFolha(`${topo}<p class="dica" style="padding:4px 0 12px">Ela tem ${oque}. Escolha para onde ${n > 1 ? 'eles vão' : 'ele vai'}:</p>
       <div class="grupo">${outras.map((x) => `<button class="item" data-mover-para="${x.id}" data-apagando="${id}">${selo(x)}<span class="meio"><span class="obs">${esc(x.nome)}</span></span>${ic('chevron-right')}</button>`).join('')}</div>
       <button class="btn secundario" data-fechar style="margin-top:12px">Cancelar</button>`, lista);
   }
@@ -764,6 +947,7 @@ async function confirmarImportar() {
   fecharFolha();
   render();
   crescerBarras();
+  sincronizarFixos();
   avisar(`${ic('check')}<span>Backup importado: ${o.categorias.length} categorias e ${o.lancamentos.length} lançamentos</span>`);
 }
 
@@ -875,6 +1059,8 @@ tela.addEventListener('click', (e) => {
     crescerBarras(det);
   } else if ('editarCat' in b.dataset) folhaCategoria(Number(b.dataset.editarCat) || null);
   else if ('renda' in b.dataset) folhaRenda();
+  else if (b.dataset.fixo) folhaFixo(Number(b.dataset.fixo));
+  else if ('novoFixo' in b.dataset) folhaNovoGasto('fixo');
 });
 
 tela.addEventListener('input', (e) => {
@@ -893,6 +1079,8 @@ folha.addEventListener('click', (e) => {
   if (b.dataset.salvarEdicao) return salvarEdicao(Number(b.dataset.salvarEdicao));
   if (b.dataset.apagarLanc) return apagarLanc(Number(b.dataset.apagarLanc));
   if ('salvarCat' in b.dataset) return salvarCategoria(Number(b.dataset.salvarCat) || null);
+  if (b.dataset.salvarFixo) return salvarFixo(Number(b.dataset.salvarFixo));
+  if (b.dataset.encerrarFixo) return pedirEncerrarFixo(Number(b.dataset.encerrarFixo));
   if (b.dataset.apagarCat) return pedirApagarCategoria(Number(b.dataset.apagarCat));
   if ('exportar' in b.dataset) return exportar().then((ok) => { if (ok && folha.dataset.modo === 'lembrete') fecharFolha(); else if (ok) folhaAjustes(); });
   if ('importar' in b.dataset) return escolherArquivo.click();
@@ -940,6 +1128,8 @@ for (const painel of [folha, lista]) painel.addEventListener('input', (e) => {
 });
 folha.addEventListener('change', (e) => {
   if (e.target.id === 'a-dia') return mudarDiaInicio(Number(e.target.value));
+  const sel = e.target.closest('.seletor');
+  if (sel && e.target.tagName === 'SELECT') sel.querySelector('.mostra').textContent = e.target.selectedOptions[0].text;
   atualizarFormGasto();
 });
 // O cursor fica sempre no fim, onde os números entram.
@@ -958,6 +1148,7 @@ lista.addEventListener('click', (e) => {
   if (b.dataset.confirmarLanc) return apagarLanc(Number(b.dataset.confirmarLanc), 'esta');
   if ('confirmarImportar' in b.dataset) return confirmarImportar();
   if ('salvarFonte' in b.dataset) return salvarFonte(Number(b.dataset.salvarFonte) || null);
+  if (b.dataset.encerrarDesde) return concluirEncerrarFixo(Number(lista.dataset.fixo), b.dataset.encerrarDesde);
   if (b.dataset.apagarFonte) return apagarFonte(Number(b.dataset.apagarFonte));
   if (b.dataset.alcance) {
     const id = Number(lista.dataset.lanc);
@@ -981,6 +1172,7 @@ lista.addEventListener('click', (e) => {
 let cicloAberto = null;
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !estado.ciclo) return;
+  sincronizarFixos();
   const atual = cicloDe(new Date());
   if (cicloAberto && atual.inicio !== cicloAberto) {
     if (estado.ciclo.inicio === cicloAberto) estado.ciclo = atual; // estava olhando o "mês atual": acompanha a virada
@@ -1069,6 +1261,7 @@ async function iniciar() {
   cicloAberto = estado.ciclo.inicio;
   render();
   crescerBarras();
+  await sincronizarFixos(); // lança os gastos fixos do mês, se ainda não foram
   navigator.storage?.persist?.(); // pede ao iOS para nunca apagar os dados por falta de espaço
   talvezLembrarBackup();
 }

@@ -4,8 +4,10 @@
 // Modelo:
 //   categoria  { id, nome, cor, icone, ordem, limites: [{ desde: 'AAAA-MM-DD', valor }] }
 //              'limites' é o histórico: vale o último cujo 'desde' é <= início do ciclo.
-//   lançamento { id, data, valor, cat, obs, grupo?, pi?, pn? }   (pi/pn = parcela i de n)
-//   meta       { chave, valor }   config, alertas já mostrados, renda mensal (fontes), dados de backup
+//   lançamento { id, data, valor, cat, obs, grupo?, pi?, pn?, fixo?, fixoCiclo? }
+//              pi/pn = parcela i de n; fixo = id do gasto fixo que gerou, fixoCiclo = 'AAAA-MM' do ciclo
+//   meta       { chave, valor }   config, alertas já mostrados, renda mensal (fontes), gastos fixos, dados de backup
+//              gasto fixo { id, valor, cat, obs, dia, desde: 'AAAA-MM', ate: 'AAAA-MM'|null, pulados: ['AAAA-MM'] }
 
 const NOME = 'goodcoin';
 const VERSAO = 1;        // versão do banco; subir aqui exige um passo novo em migrar()
@@ -93,14 +95,19 @@ export function editarCategoria(id, { nome, cor, icone, limite }, inicioAtual) {
   return gravar((s) => s.c.put(c));
 }
 
-// Nunca apaga lançamentos: antes de apagar a categoria, eles vão para 'destino'.
+// Nunca apaga lançamentos: antes de apagar a categoria, eles (e os gastos fixos dela) vão para 'destino'.
 export function apagarCategoria(id, destino) {
   const deles = dados.lancamentos.filter((l) => l.cat === id);
-  if (deles.length && !dados.categorias.some((c) => c.id === destino && c.id !== id)) {
+  const fixos = dados.meta.fixos || [];
+  const dela = fixos.filter((f) => f.cat === id);
+  const valido = dados.categorias.some((c) => c.id === destino && c.id !== id);
+  if ((deles.length || dela.length) && !valido && (deles.length || dela.some((f) => f.ate === null))) {
     return Promise.reject(new Error('Escolha para onde vão os lançamentos'));
   }
   return gravar((s) => {
     for (const l of deles) s.l.put({ ...l, cat: destino });
+    // fixos vão junto; os já encerrados sem lançamentos e sem destino são só removidos
+    if (dela.length) s.m.put({ chave: 'fixos', valor: valido ? fixos.map((f) => (f.cat === id ? { ...f, cat: destino } : f)) : fixos.filter((f) => f.cat !== id) });
     s.c.delete(id);
   });
 }
@@ -110,18 +117,27 @@ export const adicionarLancamentos = (lista) => gravar((s) => { for (const l of l
 export const atualizarLancamentos = (lista) => gravar((s) => { for (const l of lista) s.l.put(l); });
 export const apagarLancamentos = (ids) => gravar((s) => { for (const id of ids) s.l.delete(id); });
 
+// Várias mudanças juntas numa transação só (ex.: criar um gasto fixo e os lançamentos dele).
+export const operar = ({ add = [], put = [], del = [], meta = {} }) => gravar((s) => {
+  for (const l of add) s.l.add(l);
+  for (const l of put) s.l.put(l);
+  for (const id of del) s.l.delete(id);
+  for (const [chave, valor] of Object.entries(meta)) s.m.put({ chave, valor });
+});
+
 // ---- Backup ----
 export function montarBackup() {
   return {
     app: 'goodcoin', formato: FORMATO, exportadoEm: new Date().toISOString(),
     categorias: dados.categorias, lancamentos: dados.lancamentos,
-    config: { diaInicio: dados.meta.diaInicio ?? 4 }, alertas: dados.meta.alertas ?? {}, renda: dados.meta.renda ?? [],
+    config: { diaInicio: dados.meta.diaInicio ?? 4 }, alertas: dados.meta.alertas ?? {}, renda: dados.meta.renda ?? [], fixos: dados.meta.fixos ?? [],
   };
 }
 
 // Confere o arquivo inteiro antes de tocar em qualquer dado. Devolve a mensagem do problema, ou ''.
 export function validarBackup(o) {
   const data = /^\d{4}-\d{2}-\d{2}$/;
+  const mes = /^\d{4}-\d{2}$/;
   const inteiro = (n, min = 0) => Number.isInteger(n) && n >= min;
   if (!o || o.app !== 'goodcoin' || !inteiro(o.formato, 1)) return 'Esse arquivo não é um backup do GoodCoin';
   if (o.formato > FORMATO) return 'Esse backup é de uma versão mais nova do app. Atualize o app e tente de novo';
@@ -138,10 +154,14 @@ export function validarBackup(o) {
   for (const l of o.lancamentos) {
     if (!inteiro(l.id, 1) || !data.test(l.data) || !inteiro(l.valor, 1) || !ids.has(l.cat) || typeof l.obs !== 'string') return 'Um lançamento do backup está com defeito';
     if (l.grupo !== undefined && (typeof l.grupo !== 'string' || !inteiro(l.pi, 1) || !inteiro(l.pn, 2) || l.pi > l.pn)) return 'Uma parcela do backup está com defeito';
+    if (l.fixo !== undefined && (!inteiro(l.fixo, 1) || !mes.test(l.fixoCiclo))) return 'Um gasto fixo do backup está com defeito';
     lids.add(l.id);
   }
   if (lids.size !== o.lancamentos.length) return 'O backup tem lançamentos repetidos';
   if (o.renda !== undefined && (!Array.isArray(o.renda) || o.renda.some((f) => typeof f.nome !== 'string' || !f.nome || !inteiro(f.valor, 1) || !Number.isFinite(f.id)))) return 'A renda do backup está com defeito';
+  if (o.fixos !== undefined && (!Array.isArray(o.fixos) || o.fixos.some((f) => !inteiro(f.id, 1) || !inteiro(f.valor, 1) || !ids.has(f.cat)
+    || typeof f.obs !== 'string' || !inteiro(f.dia, 1) || f.dia > 31 || !mes.test(f.desde) || !(f.ate === null || mes.test(f.ate))
+    || !Array.isArray(f.pulados) || f.pulados.some((p) => !mes.test(p))))) return 'Um gasto fixo do backup está com defeito';
   const d = o.config?.diaInicio;
   if (d !== undefined && !(inteiro(d, 1) && d <= 28)) return 'O dia de início do backup é inválido';
   return '';
@@ -156,6 +176,7 @@ export function importar(o) {
     s.m.put({ chave: 'diaInicio', valor: o.config?.diaInicio ?? 4 });
     s.m.put({ chave: 'alertas', valor: o.alertas ?? {} });
     s.m.put({ chave: 'renda', valor: o.renda ?? [] });
+    s.m.put({ chave: 'fixos', valor: o.fixos ?? [] });
     s.m.put({ chave: 'alterado', valor: false }); // o que está no app agora é igual ao backup
   }, { alterou: false });
 }
