@@ -4,7 +4,7 @@ import {
   adicionarLancamentos, atualizarLancamentos, apagarLancamentos, operar, montarBackup, validarBackup, importar,
 } from './db.js';
 
-const VERSAO_APP = 'v1.5';
+const VERSAO_APP = 'v1.5.1';
 
 const PALETA = [
   ['Menta', '#5fd3a6'], ['Água', '#45d0d6'], ['Céu', '#5ab0ff'], ['Lavanda', '#9b8cff'], ['Lilás', '#cf8cf5'],
@@ -155,16 +155,11 @@ function telaMes() {
   const estimado = estimadoDo(c);
   const gasto = Object.values(g).reduce((s, v) => s + v, 0);
   const saldo = estimado - gasto;
-  // Barra do resumo: um pedaço por categoria, na cor dela, proporcional ao gasto; o resto é o que ainda está livre
-  const total = Math.max(estimado, gasto) || 1;
-  const pedacos = dados.categorias.filter((x) => g[x.id] > 0)
-    .map((x) => `<i style="flex:${g[x.id] / total};background:${corDe(x)}"></i>`).join('');
-  const livre = estimado > gasto ? `<i class="resto" style="flex:${(estimado - gasto) / total}"></i>` : '';
   return `${voltarAoAtual()}
     <section class="saldo">
       <div class="rotulo">${saldo < 0 ? 'Passou do estimado' : 'Disponível no mês'}</div>
       <div class="valor${saldo < 0 ? ' neg' : ''}" data-centavos="${saldo}">${brlG(saldo)}</div>
-      <div class="segmentos" role="img" aria-label="Gasto ${brl(gasto)} de ${brl(estimado)} estimado">${pedacos}${livre || (pedacos ? '' : '<i class="resto" style="flex:1"></i>')}</div>
+      ${barra(gasto, estimado, gasto > estimado ? 'var(--neg)' : 'var(--menta)', true)}
       <div class="linha-valores"><span>Gasto <b>${brl(gasto)}</b></span><span>Estimado <b>${brl(estimado)}</b></span></div>
     </section>
     <div class="lista-cards">
@@ -1037,7 +1032,7 @@ async function trocarTela(mudar, dir = 0, depois = () => {}) {
 
 function crescerBarras(dentro = tela) {
   if (calmo()) return;
-  dentro.querySelectorAll('.barra > i, .segmentos i').forEach((el, k) =>
+  dentro.querySelectorAll('.barra > i').forEach((el, k) =>
     el.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 650, delay: 80 + Math.min(k, 8) * 35, easing: EASE, fill: 'backwards' }));
 }
 

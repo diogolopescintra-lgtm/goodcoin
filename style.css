@@ -26,7 +26,7 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html { -webkit-text-size-adjust: 100%; touch-action: manipulation; background: #000; } /* sem zoom no toque duplo */
+html { -webkit-text-size-adjust: 100%; touch-action: manipulation; background: #000; overscroll-behavior: none; } /* sem zoom no toque duplo */
 /* Como app: sem selecionar texto nem menu de copiar ao segurar o dedo (campos de texto continuam normais) */
 body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 input, textarea { -webkit-user-select: text; user-select: text; }
@@ -38,7 +38,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   height: var(--alto, 100%);
-  overflow: hidden; /* a página nunca rola; quem rola é o <main>, como num app nativo */
+  overflow: hidden; overscroll-behavior: none; /* a página nunca rola nem estica; quem rola é o <main>, como num app nativo */
 }
 /* --alto = altura real da tela do iPhone, medida em app.js. O iOS às vezes informa uma tela menor
    (bug do teclado e do iOS 26), e aí tudo que é preso "embaixo" sobe uns 59 pontos.
@@ -52,7 +52,7 @@ small { font-size: 0.62em; opacity: 0.7; } /* centavos menores, como no Wallet *
 
 main {
   position: fixed; top: 0; left: 0; right: 0; bottom: calc(100% - var(--alto, 100%));
-  overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch;
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   padding-top: calc(env(safe-area-inset-top) + 56px);
   padding-bottom: calc(env(safe-area-inset-bottom) + 112px); /* espaço da cápsula de abas */
@@ -97,9 +97,7 @@ main::-webkit-scrollbar, .folha::-webkit-scrollbar, .filtros::-webkit-scrollbar 
 .rotulo { font-size: 13px; color: var(--sec); }
 .saldo .valor { font: 700 44px/1.15 var(--redondo); letter-spacing: -1px; margin: 4px 0 14px; color: var(--txt); }
 .saldo .valor.neg { color: var(--neg); }
-.segmentos { display: flex; gap: 3px; height: 12px; }
-.segmentos i { border-radius: 6px; min-width: 6px; transform-origin: left center; }
-.segmentos .resto { background: var(--trilho); }
+.saldo .barra.grossa { height: 12px; border-radius: 6px; margin-top: 0; }
 .saldo .linha-valores { margin-top: 10px; }
 .linha-valores b { color: var(--txt); font-weight: 600; }
 
@@ -111,7 +109,7 @@ main::-webkit-scrollbar, .folha::-webkit-scrollbar, .filtros::-webkit-scrollbar 
 .linha-valores { display: flex; justify-content: space-between; font-size: 13px; color: var(--sec); }
 
 /* Cards de categoria */
-.lista-cards { display: grid; gap: 10px; }
+.lista-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; } /* nome comprido não alarga o cartão */
 .card {
   display: block; width: 100%; text-align: left;
   background: var(--card); border: 1px solid var(--linha); border-radius: 24px;
@@ -123,7 +121,7 @@ main::-webkit-scrollbar, .folha::-webkit-scrollbar, .filtros::-webkit-scrollbar 
 .card-topo .nm { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .card-topo .nm b { font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-topo .nm span { font-size: 13px; color: var(--mut); }
-.card-topo .vl { text-align: right; display: flex; flex-direction: column; gap: 2px; }
+.card-topo .vl { flex: none; white-space: nowrap; text-align: right; display: flex; flex-direction: column; gap: 2px; }
 .card-topo .vl b { font: 700 18px var(--redondo); }
 .card-topo .vl span { font-size: 12px; color: var(--mut); }
 .neg { color: var(--neg) !important; }
@@ -142,7 +140,7 @@ main::-webkit-scrollbar, .folha::-webkit-scrollbar, .filtros::-webkit-scrollbar 
 }
 .busca input { flex: 1; background: none; border: 0; outline: 0; color: var(--txt); font-size: 16px; }
 .busca input::placeholder { color: var(--mut); }
-.filtros { overscroll-behavior-x: contain; display: flex; gap: 8px; overflow-x: auto; padding: 12px 0 8px; margin: 0 -16px; padding-inline: 16px; scrollbar-width: none; }
+.filtros { overscroll-behavior: none; display: flex; gap: 8px; overflow-x: auto; padding: 12px 0 8px; margin: 0 -16px; padding-inline: 16px; scrollbar-width: none; }
 .chip {
   display: flex; align-items: center; gap: 6px; flex: none;
   height: 36px; padding: 0 14px; border-radius: 18px;
@@ -326,7 +324,7 @@ main::-webkit-scrollbar, .folha::-webkit-scrollbar, .filtros::-webkit-scrollbar 
 
 /* Folha (sheet) */
 .folha {
-  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch;
   inset: 0 0 calc(100% - var(--alto, 100%)) 0;
   margin: auto auto 0; width: 100%; max-width: 560px; max-height: calc(var(--alto, 100dvh) - env(safe-area-inset-top) - 8px); /* nunca sobe até a ilha */
   background: var(--folha); color: var(--txt); border: 0; border-radius: 30px 30px 0 0;
