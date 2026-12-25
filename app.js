@@ -4,12 +4,19 @@ import {
   adicionarLancamentos, atualizarLancamentos, apagarLancamentos, operar, montarBackup, validarBackup, importar,
 } from './db.js';
 
-const VERSAO_APP = 'v1.4';
+const VERSAO_APP = 'v1.5';
 
 const PALETA = [
-  ['Esmeralda', '#4fae84'], ['Teal', '#3aa5ad'], ['Azul', '#5b8fd9'], ['Índigo', '#7a7ee0'], ['Ameixa', '#ab6cc0'],
-  ['Rosa', '#d86b95'], ['Terracota', '#de7a52'], ['Mostarda', '#d6ab45'], ['Areia', '#b89b6c'], ['Pedra', '#9a938a'],
+  ['Menta', '#5fd3a6'], ['Água', '#45d0d6'], ['Céu', '#5ab0ff'], ['Lavanda', '#9b8cff'], ['Lilás', '#cf8cf5'],
+  ['Rosa', '#ff8fb8'], ['Pêssego', '#ffa477'], ['Mel', '#ffc85c'], ['Areia', '#d9b98c'], ['Névoa', '#a3abba'],
 ];
+// Cores da v1.4 e anteriores, mostradas com o tom novo equivalente. O dado salvo não muda (sem migração);
+// a cor nova só é gravada se você editar a categoria.
+const COR_ANTIGA = {
+  '#4fae84': '#5fd3a6', '#3aa5ad': '#45d0d6', '#5b8fd9': '#5ab0ff', '#7a7ee0': '#9b8cff', '#ab6cc0': '#cf8cf5',
+  '#d86b95': '#ff8fb8', '#de7a52': '#ffa477', '#d6ab45': '#ffc85c', '#b89b6c': '#d9b98c', '#9a938a': '#a3abba',
+};
+const corDe = (c) => COR_ANTIGA[c?.cor] || c?.cor || '#a3abba';
 
 const ICONES = [
   'shopping-cart', 'shopping-bag', 'utensils', 'coffee', 'pizza', 'beer', 'car', 'fuel', 'bus', 'bike', 'plane',
@@ -29,7 +36,9 @@ const brl = (c) => (c < 0 ? '−' : '') + 'R$ ' + (Math.abs(c) / 100).toLocaleSt
 const fmtValor = (c) => (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const centavos = (s) => Number(String(s).replace(/\D/g, '') || 0);
 const ic = (n) => `<svg aria-hidden="true"><use href="icons/sprite.svg#i-${n}"/></svg>`;
-const selo = (c) => `<span class="selo" style="background:${c.cor}2e;color:${c.cor}">${ic(c.icone)}</span>`;
+const selo = (c) => `<span class="selo" style="background:${corDe(c)}">${ic(c.icone)}</span>`;
+// Valor com os centavos menores, para os números grandes
+const brlG = (c) => { const t = brl(c), i = t.lastIndexOf(','); return `${t.slice(0, i)}<small>${t.slice(i)}</small>`; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
 const cat = (id) => dados.categorias.find((c) => c.id === id);
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -127,7 +136,8 @@ const marcaTipo = (l) => (l.grupo ? `${ic('layers')} parcelado` : l.fixo ? `${ic
 
 function barra(gasto, limite, cor, grossa) {
   const p = limite ? Math.min(gasto / limite, 1) * 100 : (gasto ? 100 : 0);
-  return `<div class="barra${grossa ? ' grossa' : ''}" role="progressbar" aria-valuenow="${limite ? Math.round(gasto / limite * 100) : 0}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p}%;background:${cor}"></i>${grossa ? '' : '<b></b>'}</div>`;
+  if (!grossa && gasto > limite) cor = 'var(--neg)'; // passou do limite: a barra inteira fica vermelha
+  return `<div class="barra${grossa ? ' grossa' : ''}" role="progressbar" aria-valuenow="${limite ? Math.round(gasto / limite * 100) : 0}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p}%;background:${cor};background:linear-gradient(90deg, color-mix(in srgb, ${cor} 62%, transparent), ${cor})"></i>${grossa ? '' : '<b></b>'}</div>`;
 }
 
 // ---------------- Telas ----------------
@@ -145,21 +155,26 @@ function telaMes() {
   const estimado = estimadoDo(c);
   const gasto = Object.values(g).reduce((s, v) => s + v, 0);
   const saldo = estimado - gasto;
+  // Barra do resumo: um pedaço por categoria, na cor dela, proporcional ao gasto; o resto é o que ainda está livre
+  const total = Math.max(estimado, gasto) || 1;
+  const pedacos = dados.categorias.filter((x) => g[x.id] > 0)
+    .map((x) => `<i style="flex:${g[x.id] / total};background:${corDe(x)}"></i>`).join('');
+  const livre = estimado > gasto ? `<i class="resto" style="flex:${(estimado - gasto) / total}"></i>` : '';
   return `${voltarAoAtual()}
     <section class="saldo">
-      <div class="rotulo">Saldo do mês</div>
-      <div class="valor${saldo < 0 ? ' neg' : ''}">${brl(saldo)}</div>
-      ${barra(gasto, estimado, 'var(--musgo)', true)}
-      <div class="linha-valores"><span>Gasto ${brl(gasto)}</span><span>Estimado ${brl(estimado)}</span></div>
+      <div class="rotulo">${saldo < 0 ? 'Passou do estimado' : 'Disponível no mês'}</div>
+      <div class="valor${saldo < 0 ? ' neg' : ''}" data-centavos="${saldo}">${brlG(saldo)}</div>
+      <div class="segmentos" role="img" aria-label="Gasto ${brl(gasto)} de ${brl(estimado)} estimado">${pedacos}${livre || (pedacos ? '' : '<i class="resto" style="flex:1"></i>')}</div>
+      <div class="linha-valores"><span>Gasto <b>${brl(gasto)}</b></span><span>Estimado <b>${brl(estimado)}</b></span></div>
     </section>
     <div class="lista-cards">
       ${dados.categorias.map((x) => {
         const gc = g[x.id] || 0, lim = limiteNoCiclo(x, c.inicio), resta = lim - gc;
         return `<button class="card" data-abrir-cat="${x.id}">
-          <div class="card-topo">${selo(x)}<span class="nome">${esc(x.nome)}</span>
-            <span class="resta${lim && resta < 0 ? ' neg' : ''}">${!lim ? '' : resta < 0 ? brl(resta) : 'resta ' + brl(resta)}</span></div>
-          ${barra(gc, lim, x.cor)}
-          <div class="linha-valores"><span>${brl(gc)} / ${brl(lim)}</span><span>${lim ? Math.round(gc / lim * 100) + '%' : 'sem limite'}</span></div>
+          <div class="card-topo">${selo(x)}
+            <span class="nm"><b>${esc(x.nome)}</b><span class="resta${lim && resta < 0 ? ' neg' : ''}">${!lim ? 'sem limite' : resta < 0 ? 'passou ' + brl(-resta) : 'resta ' + brl(resta)}</span></span>
+            <span class="vl"><b>${brlG(gc)}</b><span>de ${brl(lim)}</span></span></div>
+          ${barra(gc, lim, corDe(x))}
         </button>`;
       }).join('')}
     </div>`;
@@ -171,7 +186,7 @@ function telaLancamentos() {
     <label class="busca">${ic('search')}<span class="sr">Buscar</span><input type="search" id="busca" placeholder="Buscar" value="${esc(estado.busca)}" autocomplete="off" autocorrect="off" enterkeyhint="search"></label>
     <div class="filtros" role="group" aria-label="Filtrar por categoria">
       <button class="chip" data-filtro="" aria-pressed="${!estado.filtro}">Todas</button>
-      ${dados.categorias.map((c) => `<button class="chip" data-filtro="${c.id}" aria-pressed="${estado.filtro === c.id}"><span class="ponto" style="background:${c.cor}"></span>${esc(c.nome)}</button>`).join('')}
+      ${dados.categorias.map((c) => `<button class="chip" data-filtro="${c.id}" aria-pressed="${estado.filtro === c.id}"><span class="ponto" style="background:${corDe(c)}"></span>${esc(c.nome)}</button>`).join('')}
     </div>
     <div id="itens">${listaLancamentos()}</div>`;
 }
@@ -279,7 +294,7 @@ function telaAno() {
       <div class="detalhe-topo"><h2>${cSel.nome}${sel === iAtual ? ' <span style="font-size:13px;font-weight:400;color:var(--mut)">· em andamento</span>' : ''}</h2>
         <span class="dif${dif > 0 ? ' neg' : ''}">${brl(vSel)} · ${dif === 0 ? 'igual ao estimado' : `${brl(Math.abs(dif))} ${dif > 0 ? 'acima' : 'abaixo'} do estimado`}</span></div>
       ${porCat.length ? `<div class="grupo">${porCat.map(({ c, v }) => `
-        <div class="rank">${selo(c)}<span class="meio">${esc(c.nome)}${barra(v, porCat[0].v, c.cor, true)}</span>
+        <div class="rank">${selo(c)}<span class="meio">${esc(c.nome)}${barra(v, porCat[0].v, corDe(c), true)}</span>
           <span class="v">${brl(v)}<small>${Math.round(v / vSel * 100)}%</small></span></div>`).join('')}</div>` : '<p class="nota">Nenhum gasto ainda neste ciclo</p>'}`;
   }
 
@@ -313,12 +328,12 @@ const rendaTotal = () => fontes().reduce((s, f) => s + f.valor, 0);
 function cartaoRenda(gasto, previsto, nomeMes) {
   const renda = rendaTotal();
   if (!fontes().length) {
-    return `<button class="card renda" data-renda><div class="card-topo"><span class="selo" style="background:#9cae6a2e;color:#9cae6a">${ic('wallet')}</span>
+    return `<button class="card renda" data-renda><div class="card-topo"><span class="selo" style="background:var(--menta)">${ic('wallet')}</span>
       <span class="nome">Renda mensal</span><span class="resta">Adicionar ${ic('chevron-right')}</span></div></button>`;
   }
   const sobra = renda - gasto;
   return `<button class="card renda" data-renda>
-    <div class="card-topo"><span class="selo" style="background:#9cae6a2e;color:#9cae6a">${ic('wallet')}</span>
+    <div class="card-topo"><span class="selo" style="background:var(--menta)">${ic('wallet')}</span>
       <span class="nome">Renda mensal</span><span class="resta">${brl(renda)} ${ic('chevron-right')}</span></div>
     <div class="comparacao">
       <div><span>Previsto em ${nomeMes}</span><b>${brl(previsto)}</b></div>
@@ -389,8 +404,28 @@ function render() {
     ${setas ? `<div class="setas">${seta(-1, 'Anterior')}${seta(1, 'Próximo')}</div>` : ''}</header>${corpo}`;
   document.getElementById('titulo').textContent = texto;
   vigiarTitulo();
+  contarSaldo();
   document.querySelectorAll('.abas [data-aba]').forEach((b) => b.toggleAttribute('aria-current', b.dataset.aba === estado.aba));
   document.querySelector('.abas [aria-current]')?.setAttribute('aria-current', 'page');
+}
+
+// Quando o disponível muda (um gasto novo, outro mês), o número corre do valor antigo até o novo
+let saldoMostrado = null;
+function contarSaldo() {
+  const el = tela.querySelector('.saldo .valor');
+  if (!el) return;
+  const para = Number(el.dataset.centavos), de = saldoMostrado;
+  saldoMostrado = para;
+  if (de == null || de === para || calmo()) return;
+  const t0 = performance.now(), dur = 520;
+  const passo = (t) => {
+    if (!el.isConnected) return;
+    const k = Math.min((t - t0) / dur, 1), e = 1 - (1 - k) ** 3;
+    el.innerHTML = brlG(Math.round(de + (para - de) * e));
+    if (k < 1) requestAnimationFrame(passo);
+  };
+  el.innerHTML = brlG(de);
+  requestAnimationFrame(passo);
 }
 
 // ---------------- Avisos (alertas, erros) ----------------
@@ -799,11 +834,12 @@ function listaCategorias() {
 // ---------------- Categorias ----------------
 function folhaCategoria(id) {
   const atual = cicloDe(new Date());
-  const c = cat(id) || { nome: '', cor: PALETA[0][1], icone: 'tag', limites: [{ desde: '0000-00-00', valor: 0 }] };
+  const c0 = cat(id) || { nome: '', cor: PALETA[0][1], icone: 'tag', limites: [{ desde: '0000-00-00', valor: 0 }] };
+  const c = { ...c0, cor: corDe(c0) };
   const lim = limiteNoCiclo(c, atual.inicio);
   abrirFolha(`
     ${topoFolha(id ? 'Editar categoria' : 'Nova categoria')}
-    <div style="display:flex;justify-content:center;padding:12px 0" id="previa"><span class="selo grande" style="background:${c.cor}2e;color:${c.cor}">${ic(c.icone)}</span></div>
+    <div style="display:flex;justify-content:center;padding:12px 0" id="previa"><span class="selo grande" style="background:${c.cor}">${ic(c.icone)}</span></div>
     <div class="campo"><label for="c-nome">Nome</label><input id="c-nome" value="${esc(c.nome)}" placeholder="Mercado" autocomplete="off" maxlength="40" autocapitalize="words" enterkeyhint="done"></div>
     <div class="campo"><label for="c-lim">Limite</label><span class="prefixo">R$</span><input id="c-lim" data-dinheiro inputmode="numeric" value="${fmtValor(lim)}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
     <p class="dica" style="text-align:left;padding-top:6px">${id ? `Mudar o limite vale a partir de ${atual.nome}. Os meses anteriores continuam com o limite da época.` : 'Valor máximo que você quer gastar nesta categoria por mês'}</p>
@@ -1001,7 +1037,7 @@ async function trocarTela(mudar, dir = 0, depois = () => {}) {
 
 function crescerBarras(dentro = tela) {
   if (calmo()) return;
-  dentro.querySelectorAll('.barra > i').forEach((el, k) =>
+  dentro.querySelectorAll('.barra > i, .segmentos i').forEach((el, k) =>
     el.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 650, delay: 80 + Math.min(k, 8) * 35, easing: EASE, fill: 'backwards' }));
 }
 
@@ -1022,7 +1058,12 @@ function vigiarTitulo() {
   if (!vigia || alto !== alturaVigia) {
     vigia?.disconnect();
     alturaVigia = alto;
-    vigia = new IntersectionObserver(([e]) => document.body.classList.toggle('rolou', !e.isIntersecting), { root: tela, rootMargin: `-${alto}px 0px 0px 0px` });
+    // --rolar vai de 0 (título grande inteiro) a 1 (saiu): o grande encolhe e o pequeno aparece aos poucos
+    vigia = new IntersectionObserver(([e]) => {
+      const r = e.isIntersecting ? 1 - e.intersectionRatio : 1;
+      document.body.style.setProperty('--rolar', r.toFixed(2));
+      document.body.classList.toggle('rolou', r > 0.95);
+    }, { root: tela, rootMargin: `-${alto}px 0px 0px 0px`, threshold: Array.from({ length: 21 }, (_, i) => i / 20) });
   }
   vigia.disconnect();
   if (h1) vigia.observe(h1);
@@ -1093,8 +1134,7 @@ folha.addEventListener('click', (e) => {
   if (b.dataset.icone) folha.dataset.icone = b.dataset.icone;
   const previa = folha.querySelector('#previa .selo');
   if (previa && (b.dataset.cor || b.dataset.icone)) {
-    previa.style.background = folha.dataset.cor + '2e';
-    previa.style.color = folha.dataset.cor;
+    previa.style.background = folha.dataset.cor;
     previa.innerHTML = ic(folha.dataset.icone);
   }
 });
